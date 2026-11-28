@@ -43,6 +43,11 @@ func new_state() -> Dictionary:
 		"rats": [], "next_id": 1, "memorials": [],
 		"cage": {
 			"level": 1,
+			"bedding": "paper",
+			"owned_beddings": ["paper"],
+			"frame": "graphite",
+			"owned_frames": ["graphite"],
+			"upgrades": [],
 			"bowl": {"pellets": 45.0, "veg": 1, "fruit": 0, "seeds": 1, "veg_time": now()},
 			"water": {"level": 60.0, "fresh": 55.0},
 			"clean": {"litter": 85.0, "tray": 80.0, "bowls": 70.0, "shelves": 90.0, "hammock": 85.0, "pen": 100.0},
@@ -100,7 +105,68 @@ func rat_by_id(id: int) -> Dictionary:
 	return {}
 
 func max_pets() -> int:
-	return Data.MAX_PETS_XL if int(state.cage.level) >= 2 else Data.MAX_PETS_BASE
+	var lv := int(state.cage.level)
+	if lv >= 3:
+		return 8
+	if lv >= 2:
+		return 6
+	return Data.MAX_PETS_BASE
+
+func has_cage_upgrade(id: String) -> bool:
+	if state.is_empty() or not state.has("cage"):
+		return false
+	if id == "cage_xl":
+		return int(state.cage.get("level", 1)) >= 2
+	if id == "cage_royal":
+		return int(state.cage.get("level", 1)) >= 3
+	if id == "playpen":
+		return bool(state.get("playpen", false))
+	var ups: Array = state.cage.get("upgrades", [])
+	return id in ups
+
+func buy_bedding(id: String) -> bool:
+	if not Data.BEDDING_TYPES.has(id):
+		return false
+	var owned: Array = state.cage.get("owned_beddings", ["paper"])
+	if id in owned:
+		state.cage["bedding"] = id
+		Sfx.play("pop")
+		world_changed.emit()
+		changed.emit()
+		save_game()
+		return true
+	if not spend(int(Data.BEDDING_TYPES[id].price)):
+		return false
+	owned.append(id)
+	state.cage["owned_beddings"] = owned
+	state.cage["bedding"] = id
+	Sfx.play("sparkle")
+	world_changed.emit()
+	changed.emit()
+	save_game()
+	return true
+
+func buy_frame(id: String) -> bool:
+	if not Data.FRAME_STYLES.has(id):
+		return false
+	var owned: Array = state.cage.get("owned_frames", ["graphite"])
+	if id in owned:
+		state.cage["frame"] = id
+		Sfx.play("pop")
+		world_changed.emit()
+		changed.emit()
+		save_game()
+		return true
+	if not spend(int(Data.FRAME_STYLES[id].price)):
+		return false
+	owned.append(id)
+	state.cage["owned_frames"] = owned
+	state.cage["frame"] = id
+	Sfx.play("sparkle")
+	world_changed.emit()
+	changed.emit()
+	save_game()
+	return true
 
 func setting(key: String):
 	return state.settings.get(key)
@@ -364,7 +430,8 @@ func rat_eat(r: Dictionary) -> String:
 		r.stress = maxf(0.0, float(r.stress) - 5.0)
 		what = "fruit"
 	elif float(b.pellets) > 0.0:
-		b.pellets = maxf(0.0, float(b.pellets) - 7.0)
+		var use_p := 3.5 if has_cage_upgrade("auto_feeder") else 7.0
+		b.pellets = maxf(0.0, float(b.pellets) - use_p)
 		r.satiety = minf(100.0, float(r.satiety) + 28.0)
 		what = "pellets"
 	return what
@@ -372,7 +439,8 @@ func rat_eat(r: Dictionary) -> String:
 func rat_drink(r: Dictionary) -> void:
 	var w: Dictionary = state.cage.water
 	if w.level > 0.0:
-		w.level = maxf(0.0, float(w.level) - 1.5)
+		var use_w := 0.75 if has_cage_upgrade("eco_bottle") else 1.5
+		w.level = maxf(0.0, float(w.level) - use_w)
 		r.hydration = minf(100.0, float(r.hydration) + (35.0 if w.fresh > 30.0 else 15.0))
 
 func bowl_has_food() -> bool:
@@ -569,20 +637,31 @@ func buy_theme(id: String) -> bool:
 	return true
 
 func buy_upgrade(id: String) -> bool:
-	if id == "cage_xl" and int(state.cage.level) >= 2:
+	if not Data.UPGRADES.has(id) or has_cage_upgrade(id):
 		return false
-	if id == "playpen" and bool(state.playpen):
+	var u: Dictionary = Data.UPGRADES[id]
+	var req := str(u.get("req", ""))
+	if req != "" and not has_cage_upgrade(req):
 		return false
-	if not spend(int(Data.UPGRADES[id].price)):
+	if not spend(int(u.price)):
 		return false
 	if id == "cage_xl":
-		state.cage.level = 2
-	else:
+		state.cage.level = maxi(int(state.cage.level), 2)
+	elif id == "cage_royal":
+		state.cage.level = 3
+	elif id == "playpen":
 		state.playpen = true
 		state.pen_placed = {}
+	else:
+		var ups: Array = state.cage.get("upgrades", [])
+		if not id in ups:
+			ups.append(id)
+		state.cage["upgrades"] = ups
+	Sfx.play("sparkle")
 	world_changed.emit()
 	changed.emit()
 	check_quests()
+	save_game()
 	return true
 
 # =====================================================================
@@ -644,14 +723,17 @@ func sim(dt: float, offline: bool) -> void:
 	var comfort := comfort_mode()
 	var rats := live_rats()
 	var cage_rats := rats.filter(func(r): return r.loc == "cage")
-	# --- среда
-	var dec := {"litter": 2.4, "tray": 3.6, "bowls": 3.0, "shelves": 1.1, "hammock": 1.4, "pen": 0.8}
+	# --- среда (с учётом выбранной подстилки и улучшений клетки!)
+	var bed_d: Dictionary = Data.BEDDING_TYPES.get(str(c.get("bedding", "paper")), Data.BEDDING_TYPES.paper)
+	var clean_mul := float(bed_d.get("clean_mul", 1.0)) * (0.62 if has_cage_upgrade("deep_tray") else 1.0)
+	var dec := {"litter": 2.4 * clean_mul, "tray": 3.6 * clean_mul, "bowls": 3.0, "shelves": 1.1, "hammock": 1.4, "pen": 0.8}
 	var floor_v := 45.0 if comfort else 8.0
 	for k in dec:
 		if k == "pen" and not bool(state.playpen):
 			continue
 		c.clean[k] = maxf(floor_v, float(c.clean[k]) - dec[k] * h * maxf(0.5, cage_rats.size() / 2.0))
-	c.water.fresh = maxf(floor_v if comfort else 0.0, float(c.water.fresh) - 4.0 * h)
+	var w_dec := 2.0 if has_cage_upgrade("eco_bottle") else 4.0
+	c.water.fresh = maxf(floor_v if comfort else 0.0, float(c.water.fresh) - w_dec * h)
 	# неубранные овощи/фрукты портятся через 2 часа
 	if (int(c.bowl.veg) > 0 or int(c.bowl.fruit) > 0) and now() - float(c.bowl.veg_time) > 7200.0:
 		c.leftovers = mini(3, int(c.leftovers) + int(c.bowl.veg) + int(c.bowl.fruit))
@@ -674,8 +756,12 @@ func sim(dt: float, offline: bool) -> void:
 			rat_eat(r)
 		r.variety = maxf(0.0, float(r.variety) - 3.0 * h)
 		r.stress = maxf(0.0, float(r.stress) - 8.0 * h + (6.0 * h if rats.size() == 1 else 0.0))
-		# комфорт
+		# комфорт (с бонусами от LED-гирлянды и Королевского особняка!)
 		var cm := 30.0 + minf(cozy, 4) * 9.0 + minf(toys, 4) * 5.0 + (clean_avg() - 50.0) * 0.3 - float(r.stress) * 0.2
+		if has_cage_upgrade("cozy_lights"):
+			cm += 10.0
+		if int(c.level) >= 3:
+			cm += 15.0
 		if rats.size() >= 2:
 			cm += 10.0
 		r.comfort = clampf(lerpf(float(r.comfort), cm, minf(1.0, h * 2.0)), 0.0, 100.0)
@@ -694,7 +780,9 @@ func sim(dt: float, offline: bool) -> void:
 		# отношения
 		for o in rats:
 			if int(o.id) > int(r.id) and o.loc == r.loc:
-				var ps: float = Data.PERSONALITIES[r.personality].social + Data.PERSONALITIES[o.personality].social
+				var pr: Dictionary = Data.PERSONALITIES.get(r.personality, Data.PERSONALITIES.curious)
+				var po: Dictionary = Data.PERSONALITIES.get(o.personality, Data.PERSONALITIES.curious)
+				var ps: float = float(pr.social) + float(po.social)
 				change_relation(r, o, 0.6 * ps * h)
 		# возраст
 		if bool(state.settings.aging):
@@ -1147,6 +1235,9 @@ func _migrate(s: Dictionary) -> Dictionary:
 	for k in base.food:
 		if not s.food.has(k):
 			s.food[k] = base.food[k]
+	for k in base.cage:
+		if not s.cage.has(k):
+			s.cage[k] = base.cage[k]
 	for k in base.minigames:
 		if not s.minigames.has(k):
 			s.minigames[k] = base.minigames[k]
@@ -1155,6 +1246,8 @@ func _migrate(s: Dictionary) -> Dictionary:
 	s.next_id = int(s.next_id)
 	for r in s.rats:
 		r.id = int(r.id)
+		if not Data.PERSONALITIES.has(str(r.get("personality", ""))):
+			r.personality = "curious"
 	return s
 
 func new_state_template() -> Dictionary:

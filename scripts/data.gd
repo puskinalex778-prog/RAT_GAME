@@ -144,14 +144,33 @@ const ITEMS := {
 	"wheel": {"name": "Большое колесо со сплошной дорожкой", "cat": "toys", "price": 80, "icon": "", "slots": ["floor"], "kind": "wheel", "cozy": false, "comfort": 4, "colors": ["#e3dccb", "#8fa6c4"], "desc": "Необязательно. Диаметр подходит, чтобы не выгибать спину."},
 }
 
+const BEDDING_TYPES := {
+	"paper": {"id": "paper", "style": 0, "name": "Бумажная подстилка", "price": 0, "col": Color(0.68, 0.56, 0.41), "col2": Color(0.80, 0.72, 0.58), "clean_mul": 1.0, "desc": "Мягкий базовый наполнитель из целлюлозных гранул."},
+	"corn": {"id": "corn", "style": 1, "name": "Кукурузный наполнитель", "price": 45, "col": Color(0.80, 0.66, 0.34), "col2": Color(0.93, 0.82, 0.48), "clean_mul": 0.82, "desc": "Золотистые зёрнышки — не пылят и дольше держат чистоту (+18%)."},
+	"wood": {"id": "wood", "style": 2, "name": "Осиновая щепа", "price": 55, "col": Color(0.74, 0.60, 0.42), "col2": Color(0.87, 0.75, 0.57), "clean_mul": 0.86, "desc": "Натуральная крупная деревянная стружка с уютной фактурой."},
+	"fleece": {"id": "fleece", "style": 3, "name": "Мягкий флисовый коврик", "price": 85, "col": Color(0.54, 0.69, 0.63), "col2": Color(0.88, 0.92, 0.88), "clean_mul": 0.72, "desc": "Уютный скандинавский клетчатый плед для лапок (+28% к чистоте!)."},
+	"meadow": {"id": "meadow", "style": 4, "name": "Луговое сено с ромашками", "price": 75, "col": Color(0.60, 0.66, 0.34), "col2": Color(0.86, 0.82, 0.44), "clean_mul": 0.80, "desc": "Душистые травинки и мелкие цветочки — крыски обожают в нём шуршать!"},
+}
+
+const FRAME_STYLES := {
+	"graphite": {"id": "graphite", "name": "Классический графит", "price": 0, "col": Color(0.32, 0.30, 0.29), "metal": 0.42, "desc": "Строгие тёмно-графитовые прутья."},
+	"white": {"id": "white", "name": "Сканди-белый каркас", "price": 60, "col": Color(0.91, 0.89, 0.85), "metal": 0.22, "desc": "Светлая воздушная клетка в скандинавском стиле."},
+	"brass": {"id": "brass", "name": "Тёплая латунь", "price": 90, "col": Color(0.76, 0.60, 0.30), "metal": 0.62, "desc": "Элегантный золотисто-латунный каркас."},
+}
+
 const UPGRADES := {
-	"cage_xl": {"name": "Просторная трёхэтажная клетка", "price": 300, "icon": "habitats/three_level_cage", "desc": "Третий этаж, больше мест и лимит питомцев до 8."},
-	"playpen": {"name": "Защищённый игровой манеж", "price": 150, "icon": "habitats/playpen", "desc": "Безопасная зона для прогулок и игр вне клетки."},
+	"cage_xl": {"name": "Двухэтажный терем (Ур. 2)", "kind": "level", "price": 220, "icon": "habitats/three_level_cage", "desc": "Высокая клетка с 3-й полкой, дополнительным пандусом и лимитом до 6 крысок."},
+	"cage_royal": {"name": "Королевский особняк (Ур. 3)", "kind": "level", "req": "cage_xl", "price": 360, "icon": "habitats/three_level_cage", "desc": "Смотровая корона-терраса наверху, лимит до 8 крысок и +20% к уюту!"},
+	"auto_feeder": {"name": "Бункерная авто-кормушка", "kind": "module", "price": 110, "icon": "icons/pellet_food", "desc": "3D-дозатор у миски: корм расходуется в 2 раза медленнее."},
+	"eco_bottle": {"name": "Большая эко-поилка с фильтром", "kind": "module", "price": 95, "icon": "icons/water_pitcher", "desc": "Улучшенная поилка: вода тратится и портится вдвое медленнее."},
+	"cozy_lights": {"name": "Тёплая LED-гирлянда на клетке", "kind": "module", "price": 130, "icon": "icons/quests", "desc": "Настоящие светящиеся тёплые огоньки по крыше клетки + бонус к настроению!"},
+	"deep_tray": {"name": "Глубокий эко-поддон с фильтром", "kind": "module", "price": 120, "icon": "icons/sponge", "desc": "Усиленный поддон с угольной прослойкой — чистота держится в 1.6 раза дольше."},
+	"playpen": {"name": "Защищённый игровой манеж", "kind": "module", "price": 150, "icon": "habitats/playpen", "desc": "Безопасная зона для прогулок и игр вне клетки."},
 }
 
 const SHOP_TABS := [
-	["food", "Корма и лакомства"], ["houses", "Домики"], ["hammocks", "Гамаки"], ["tunnels", "Туннели"],
-	["toys", "Игрушки"], ["care", "Уход"], ["cages", "Клетки и манежи"], ["themes", "Темы"], ["adopt", "Центр знакомства"],
+	["food", "Корма и лакомства"], ["cages", "Клетка и пол"], ["houses", "Домики"], ["hammocks", "Гамаки"],
+	["tunnels", "Туннели"], ["toys", "Игрушки"], ["care", "Уход"], ["themes", "Темы"], ["adopt", "Центр знакомства"],
 ]
 
 const THEMES := {
@@ -179,11 +198,10 @@ const TRICKS := {
 # ---------- Задания ----------
 # check: имя функции-проверки в Game; reward: монеты
 const QUESTS := [
-	{"id": "t_names", "group": "start", "name": "Дай имена первой паре", "reward": 10},
-	{"id": "t_water", "group": "start", "name": "Проверь воду", "reward": 5},
-	{"id": "t_bowl", "group": "start", "name": "Наполни миску", "reward": 5},
-	{"id": "t_hide", "group": "start", "name": "Добавь укрытие (мешочек в инвентаре)", "reward": 10},
-	{"id": "t_hand", "group": "start", "name": "Протяни руку и дождись, пока крыска подойдёт сама", "reward": 15},
+	{"id": "t_water", "group": "start", "name": "Проверь и долей воду в поилку", "reward": 10},
+	{"id": "t_bowl", "group": "start", "name": "Наполни миску кормом", "reward": 10},
+	{"id": "t_hide", "group": "start", "name": "Добавь укрытие (мешочек в инвентаре)", "reward": 15},
+	{"id": "t_hand", "group": "start", "name": "Погладь крыску или протяни руку", "reward": 15},
 	{"id": "q_meet", "group": "main", "name": "Познакомься с каждой крыской (погладь всех)", "reward": 25},
 	{"id": "q_hammock", "group": "main", "name": "Повесь новый гамак", "reward": 20},
 	{"id": "q_cozy3", "group": "main", "name": "Создай три уютных места для отдыха", "reward": 30},

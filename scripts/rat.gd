@@ -699,6 +699,9 @@ func cmd_pet(amount: float) -> String:
 	_set_activity("relax", 3.2)
 	act_t = 0.0
 	Game.change_trust(data, clampf(amount, 0.3, 1.8))
+	Game.set_flag("hand_approach")
+	if model:
+		model.trigger_tail_wiggle(1.8)
 	data.comfort = minf(100.0, float(data.comfort) + 1.5)
 	data.stress = maxf(0.0, float(data.stress) - 1.5)
 	if amount >= 1.0:

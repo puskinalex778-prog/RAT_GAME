@@ -39,6 +39,20 @@ var shells_on := true
 var pose := {"eyes": 1.0, "sniff": 0.35}
 var target := {"eyes": 1.0, "sniff": 0.35}
 
+# Живая физика хвоста («как шнурок»): 8 сегментов с инерцией, опорой на пол и ситуативной анимацией!
+var _tail_idx: Array[int] = []
+var _tail_lens: Array[float] = []
+var _tail_pts: Array[Vector3] = []
+var _tail_inited := false
+var _tail_override := 1.0
+var _tail_t := 0.0
+var _tail_flick_cd := 2.4
+var _tail_flick_t := 0.0
+var _tail_flick_dir := 1.0
+var _tail_rest_side := 1.0
+var _prev_root_pos := Vector3.ZERO
+var _happy_wiggle_t := 0.0
+
 static func _init_static() -> void:
 	if _rig_scene:
 		return
@@ -116,10 +130,36 @@ func build(appearance: Dictionary) -> void:
 		mouth.add_child(mouth_anchor)
 
 	_setup_animations()
+	_setup_tail_chain()
 	_apply_appearance()
 
 	var start_clip := prev_clip if prev_clip != "" else "Idle_Sniff"
 	play_clip(start_clip, 1.0, true)
+
+func _setup_tail_chain() -> void:
+	_tail_idx.clear()
+	_tail_lens.clear()
+	_tail_pts.clear()
+	_tail_inited = false
+	_tail_rest_side = -1.0 if (randi() % 2 == 0) else 1.0
+	_tail_flick_cd = randf_range(2.2, 4.5)
+	if skeleton == null:
+		return
+	for i in range(1, 9):
+		var bi := skeleton.find_bone("tail_%02d" % i)
+		if bi >= 0:
+			_tail_idx.append(bi)
+	if _tail_idx.size() < 2:
+		return
+	for i in _tail_idx.size():
+		var seg_len := 0.23
+		if i + 1 < _tail_idx.size():
+			seg_len = maxf(0.14, skeleton.get_bone_rest(_tail_idx[i + 1]).origin.length())
+		_tail_lens.append(seg_len * MODEL_SCALE)
+	_tail_pts.resize(_tail_idx.size() + 1)
+
+func trigger_tail_wiggle(dur := 1.8) -> void:
+	_happy_wiggle_t = maxf(_happy_wiggle_t, dur)
 
 func _collect_nodes(n: Node) -> void:
 	if n is Skeleton3D:
@@ -369,6 +409,163 @@ func set_activity_anim(act: String, speed := 1.0) -> void:
 		_:
 			play_clip("Idle_Sniff", speed)
 
-func _process(_delta: float) -> void:
-	# Совместимость со старыми вызовами (например PortraitStudio)
-	pass
+func _process(delta: float) -> void:
+	_update_tail(delta)
+
+func _update_tail(delta: float) -> void:
+	if skeleton == null or _tail_idx.size() < 8 or not is_inside_tree():
+		return
+	var dt := minf(delta, 0.05)
+	if dt <= 0.0:
+		return
+	_tail_t += dt
+
+	# Если крыска спит клубочком — плавно отдаём хвост в уютную позу анимации сна!
+	var want_ov := 0.0 if current_clip == "Sleep_Curl" else 1.0
+	_tail_override = move_toward(_tail_override, want_ov, dt * 3.5)
+	if _tail_override <= 0.01:
+		for bi in _tail_idx:
+			skeleton.set_bone_global_pose_override(bi, Transform3D.IDENTITY, 0.0, false)
+		_tail_inited = false
+		return
+
+	var root_local: Vector3 = skeleton.get_bone_global_pose_no_override(_tail_idx[0]).origin
+	var root_world: Vector3 = skeleton.to_global(root_local)
+	var back_dir := global_basis.z
+	back_dir.y = 0.0
+	back_dir = back_dir.normalized() if back_dir.length_squared() > 0.0001 else Vector3.BACK
+	var right_dir := global_basis.x
+	right_dir.y = 0.0
+	right_dir = right_dir.normalized() if right_dir.length_squared() > 0.0001 else Vector3.RIGHT
+	var floor_y := global_position.y + 0.042
+	var scale_world := global_transform.basis.get_scale().length() / sqrt(3.0)
+
+	# Первичная укладка хвоста («мягкий шнурок» свободно лежит сзади на полу, а не загнут жёстким крюком!)
+	if not _tail_inited or root_world.distance_to(_tail_pts[0]) > 2.2 * scale_world:
+		_tail_pts[0] = root_world
+		var cur := root_world
+		var curve_sign := _tail_rest_side
+		for i in _tail_idx.size():
+			var u := float(i + 1) / float(_tail_idx.size())
+			var d := (back_dir + right_dir * (curve_sign * sin(u * PI * 0.85) * 0.34)).normalized()
+			cur = cur + d * (_tail_lens[i] * scale_world)
+			cur.y = lerpf(root_world.y, floor_y, clampf(u * 1.6, 0.0, 1.0))
+			_tail_pts[i + 1] = cur
+		_prev_root_pos = root_world
+		_tail_inited = true
+
+	var move_v := (root_world - _prev_root_pos) / maxf(dt, 0.001)
+	var horiz_spd := Vector2(move_v.x, move_v.z).length()
+	_prev_root_pos = root_world
+	_tail_pts[0] = root_world
+
+	var is_walking := current_clip == "Walk_Scurry" or horiz_spd > 0.22
+	var is_rearing := current_clip == "Rear_Beg"
+	var is_loaf := current_clip == "Sleep_Loaf"
+
+	# Редкие живые движения кончика хвоста в покое (как у настоящей крыски!)
+	if _happy_wiggle_t > 0.0:
+		_happy_wiggle_t = maxf(0.0, _happy_wiggle_t - dt)
+	if not is_walking and not is_loaf:
+		_tail_flick_cd -= dt
+		if _tail_flick_cd <= 0.0:
+			_tail_flick_cd = randf_range(3.5, 6.8)
+			_tail_flick_t = 1.15
+			_tail_flick_dir = -_tail_flick_dir
+	if _tail_flick_t > 0.0:
+		_tail_flick_t = maxf(0.0, _tail_flick_t - dt)
+
+	# 1. Мягкие физические силы для каждого узла хвоста
+	for k in range(1, _tail_pts.size()):
+		var u := float(k) / float(_tail_idx.size())
+		var p: Vector3 = _tail_pts[k]
+
+		# Гравитация: мягко укладывает хвост-шнурок на пол/поверхность
+		var rest_h := floor_y + (0.015 if is_walking else 0.0)
+		if k == 1:
+			rest_h = lerpf(root_world.y, floor_y, 0.55)
+		p.y = lerpf(p.y, rest_h, 1.0 - exp(-9.0 * dt))
+
+		if is_walking:
+			# Хвост тянется шлейфом (инерция в мировых координатах!), лишь чуть покачиваясь от шага
+			var sway := sin(_tail_t * 8.0 - k * 0.55) * 0.06 * u
+			p += right_dir * (sway * dt)
+			if k == 1:
+				p += back_dir * (0.25 * dt)
+		elif is_rearing:
+			# В стойке «Столбик» крыса опирается хвостом назад на пол как третьей лапой!
+			var target_pt := root_world + back_dir * (u * 1.55 * scale_world) + right_dir * (_tail_rest_side * pow(u, 2.0) * 0.35 * scale_world)
+			target_pt.y = floor_y if k >= 2 else lerpf(root_world.y, floor_y, 0.5)
+			p = p.lerp(target_pt, 1.0 - exp(-4.8 * dt))
+		elif is_loaf:
+			# В позе «булочки» хвост уютно поджат вдоль бока на полу
+			var ang := u * 1.85 * _tail_rest_side
+			var target_pt := root_world + (back_dir * cos(ang) + right_dir * sin(ang)) * (u * 1.25 * scale_world)
+			target_pt.y = floor_y
+			p = p.lerp(target_pt, 1.0 - exp(-2.8 * dt))
+		else:
+			# В покое/еде/умывании хвост расслабленно лежит шнурком там, куда лёг при остановке!
+			# Только у основания чуть выравниваем выход из таза, а кончик изредка мягко шевелится
+			if k == 1:
+				var root_out := root_world + back_dir * (_tail_lens[0] * scale_world)
+				root_out.y = lerpf(root_world.y, floor_y, 0.55)
+				p = p.lerp(root_out, 1.0 - exp(-2.2 * dt))
+			if _happy_wiggle_t > 0.0 and k >= 3:
+				var w_amp := sin(_tail_t * 11.0 - k * 0.6) * 0.35 * u
+				p += right_dir * (w_amp * dt)
+			elif _tail_flick_t > 0.0 and k >= 4:
+				var env := sin((_tail_flick_t / 1.15) * PI)
+				var flick := sin(_tail_t * 6.5 - k * 0.45) * 0.22 * env * _tail_flick_dir * u
+				p += right_dir * (flick * dt)
+
+		# Не даём хвосту заходить внутрь тела крысы
+		var torso_c := global_position - back_dir * (0.12 * scale_world)
+		var to_t := Vector2(p.x - torso_c.x, p.z - torso_c.z)
+		var min_r := 0.44 * scale_world
+		if k >= 2 and to_t.length() < min_r:
+			var push_dir := to_t.normalized() if to_t.length_squared() > 0.0001 else Vector2(back_dir.x, back_dir.z)
+			p.x = torso_c.x + push_dir.x * min_r
+			p.z = torso_c.z + push_dir.y * min_r
+
+		_tail_pts[k] = p
+
+	# 2. Итерации ограничений длины «шнурка» + защита от заломов + контакт с полом
+	for _iter in 3:
+		_tail_pts[0] = root_world
+		for k in range(1, _tail_pts.size()):
+			var seg_l := _tail_lens[k - 1] * scale_world
+			var diff: Vector3 = _tail_pts[k] - _tail_pts[k - 1]
+			var dlen := diff.length()
+			var dir := (diff / dlen) if dlen > 0.0001 else back_dir
+			# Мягкое ограничение максимального угла изгиба (чтобы хвост гнулся плавной дугой, без резкого перелома!)
+			var prev_dir := back_dir if k == 1 else (_tail_pts[k - 1] - _tail_pts[k - 2]).normalized()
+			if dir.dot(prev_dir) < 0.62:
+				dir = prev_dir.slerp(dir, 0.55).normalized()
+			var np: Vector3 = _tail_pts[k - 1] + dir * seg_l
+			if np.y < floor_y:
+				np.y = floor_y
+			_tail_pts[k] = np
+
+	# 3. Переводим мировые точки шнурка в кости Skeleton3D без скручивания (parallel transport!)
+	var lp: Array[Vector3] = []
+	lp.resize(_tail_pts.size())
+	for k in _tail_pts.size():
+		lp[k] = skeleton.to_local(_tail_pts[k])
+
+	var prev_up := Vector3.UP
+	for i in _tail_idx.size():
+		var seg := lp[i + 1] - lp[i]
+		if seg.length_squared() < 0.00001:
+			continue
+		var y_ax := seg.normalized()
+		var z_ax := prev_up - y_ax * prev_up.dot(y_ax)
+		if z_ax.length_squared() < 0.0001:
+			var alt := Vector3.RIGHT if absf(y_ax.y) > 0.9 else Vector3.UP
+			z_ax = (alt - y_ax * alt.dot(y_ax)).normalized()
+		else:
+			z_ax = z_ax.normalized()
+		var x_ax := y_ax.cross(z_ax).normalized()
+		z_ax = x_ax.cross(y_ax).normalized()
+		prev_up = z_ax
+		var b := Basis(x_ax, y_ax, z_ax)
+		skeleton.set_bone_global_pose_override(_tail_idx[i], Transform3D(b, lp[i]), _tail_override, true)

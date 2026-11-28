@@ -16,14 +16,13 @@ var sel_box: HBoxContainer
 var dock_wrap: PanelContainer
 var coins_lbl: Label
 var pets_lbl: Label
+var pets_top_btn: Button
+var pets_dock_btn: Button
+var cage_top_btn: Button
 var pet_mode_btn: Button
 var play_mode_btn: Button
 var pen_switch_btn: Button
 var quests_btn: Button
-var needs_bar: HBoxContainer
-var need_food_btn: Button
-var need_water_btn: Button
-var need_clean_btn: Button
 var toast_panel: PanelContainer
 var toast_lbl: Label
 var _toast_t := 0.0
@@ -94,7 +93,7 @@ func is_over_ui(pos: Vector2) -> bool:
 	if decor_ui and decor_ui.visible:
 		return _hit_visible_buttons(decor_ui, pos)
 	if hud_box and hud_box.visible:
-		for c in [top_bar, needs_bar, hint_wrap, sel_panel, dock_wrap]:
+		for c in [top_bar, hint_wrap, sel_panel, dock_wrap]:
 			if c and c.visible and c.get_global_rect().has_point(pos):
 				return true
 	return false
@@ -145,11 +144,17 @@ func _build_main_hud() -> void:
 	coin_p.add_child(ch)
 	top_bar.add_child(coin_p)
 
-	# Кол-во крысок
-	var pets_btn := UI.btn("1", "icons/pets", func(): open_pets_list(), "secondary", 52)
+	# Кол-во крысок (динамическая иконка: 1 крыска при 1 питомце, 2 крыски при 2+!)
+	pets_top_btn = UI.btn("1", "icons/pet_one", func(): open_pets_list(), "secondary", 52)
 	pets_lbl = Label.new() # используем текст кнопки
-	pets_btn.name = "PetsTopBtn"
-	top_bar.add_child(pets_btn)
+	pets_top_btn.name = "PetsTopBtn"
+	top_bar.add_child(pets_top_btn)
+
+	# Кнопка «Клетка» слева сверху: открывает состояние клетки (миска, вода, чистота, подстилка и улучшения!)
+	cage_top_btn = UI.btn("", "habitats/two_level_cage", func(): open_cage_status(), "secondary", 52)
+	cage_top_btn.name = "CageTopBtn"
+	cage_top_btn.tooltip_text = "Состояние клетки: корм, вода, чистота и пол"
+	top_bar.add_child(cage_top_btn)
 
 	# Переключатели режимов камеры
 	var cam_box := UI.hb(6)
@@ -176,33 +181,6 @@ func _build_main_hud() -> void:
 	# Справа: Обустроить и Настройки (без памятного сердечка наверху — картина висит на стене комнаты!)
 	top_bar.add_child(UI.btn("Обустроить", "", func(): enter_decor_mode(true), "secondary", 52))
 	top_bar.add_child(UI.btn("", "icons/settings", func(): open_settings(), "secondary", 52))
-
-	# --- Живые индикаторы потребностей клетки (нажми на любой — откроется уход!) ---
-	needs_bar = UI.hb(8)
-	needs_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	need_food_btn = UI.btn("Корм 100%", "icons/pellet_food", func(): CareActivities.open_feed(self), "secondary", 40)
-	need_food_btn.add_theme_font_size_override("font_size", 16)
-	need_water_btn = UI.btn("Вода 100%", "icons/water_pitcher", func():
-		if bool(Game.setting("interactive_care")):
-			CareActivities.open_water(self)
-		else:
-			toast(Game.finish_water_pour(false))
-			refresh_soft(), "secondary", 40)
-	need_water_btn.add_theme_font_size_override("font_size", 16)
-	need_clean_btn = UI.btn("Чистота 100%", "icons/sponge", func():
-		if bool(Game.setting("interactive_care")):
-			CareActivities.open_clean(self, "litter")
-		else:
-			var res := Game.finish_interactive_clean("litter", true)
-			toast(str(res.msg))
-			if bool(res.get("need_shop", false)):
-				open_shop("food")
-			refresh_soft(), "secondary", 40)
-	need_clean_btn.add_theme_font_size_override("font_size", 16)
-	needs_bar.add_child(need_food_btn)
-	needs_bar.add_child(need_water_btn)
-	needs_bar.add_child(need_clean_btn)
-	vbox.add_child(needs_bar)
 
 	# --- Мягкая стартовая подсказка (можно скрыть) ---
 	hint_wrap = PanelContainer.new()
@@ -235,7 +213,8 @@ func _build_main_hud() -> void:
 	dock_wrap.add_theme_stylebox_override("panel", UI.sb(Color(0.99, 0.96, 0.90, 0.95), 26, UI.CREAM2, 2, 8, 8))
 	dock_wrap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var dock := UI.hb(8)
-	dock.add_child(UI.btn("Питомцы", "icons/pets", func(): open_pets_list(), "secondary", 58))
+	pets_dock_btn = UI.btn("Питомцы", "icons/pet_one", func(): open_pets_list(), "secondary", 58)
+	dock.add_child(pets_dock_btn)
 	dock.add_child(UI.btn("Магазин", "icons/shop", func(): open_shop("food"), "secondary", 58))
 	dock.add_child(UI.btn("Уход", "icons/pellet_food", func(): open_care(), "secondary", 58))
 	dock.add_child(UI.btn("Игры", "icons/training_target", func(): MiniGames.open_hub(self), "primary", 58))
@@ -432,22 +411,22 @@ func refresh_soft() -> void:
 		return
 	if coins_lbl:
 		coins_lbl.text = str(int(Game.state.coins))
-	var pb := top_bar.get_node_or_null("PetsTopBtn") as Button
-	if pb:
-		pb.text = str(Game.live_rats().size())
+	var n_rats := Game.live_rats().size()
+	var rat_ico := UI.tex("icons/pets" if n_rats >= 2 else "icons/pet_one")
+	if pets_top_btn:
+		pets_top_btn.text = str(n_rats)
+		if rat_ico:
+			pets_top_btn.icon = rat_ico
+	if pets_dock_btn and rat_ico:
+		pets_dock_btn.icon = rat_ico
+	if cage_top_btn:
+		var cage_ico := UI.tex("habitats/three_level_cage" if int(Game.state.cage.level) >= 2 else "habitats/two_level_cage")
+		if cage_ico:
+			cage_top_btn.icon = cage_ico
+		var low := float(Game.state.cage.bowl.pellets) < 30.0 or float(Game.state.cage.water.level) < 35.0 or Game.clean_avg() < 45.0
+		_set_btn_style(cage_top_btn, "accent" if low else "secondary")
 	if pen_switch_btn:
 		pen_switch_btn.visible = bool(Game.state.playpen)
-	if needs_bar:
-		needs_bar.visible = bool(Game.state.intro_done)
-		if need_food_btn:
-			var fp := int(Game.state.cage.bowl.pellets)
-			need_food_btn.text = "Миска %d%%" % fp
-		if need_water_btn:
-			var wp := int(Game.state.cage.water.level)
-			need_water_btn.text = "Вода %d%%" % wp
-		if need_clean_btn:
-			var cp := int(clampf(Game.clean_avg(), 0.0, 100.0))
-			need_clean_btn.text = "Чистота %d%%" % cp
 	if quests_btn:
 		var unc := Game.daily_unclaimed_count()
 		quests_btn.text = ("Задания (%d)" % unc) if unc > 0 else "Задания"
@@ -1095,15 +1074,50 @@ func open_shop(tab := "food") -> void:
 				_close_modal()
 				toast("Добро пожаловать, %s!" % rname, "rat"), "Завести за %d монет" % Data.ADOPT_PRICE)
 	else:
-		# Улучшения клетки и манеж на вкладке "cages"
+		# Вкладка «Клетка и пол»: 5 видов подстилки, развитие/улучшения клетки, цвета каркаса и полки!
 		if tab == "cages":
-			for uid in Data.UPGRADES:
+			body.add_child(UI.lbl("Подстилка (пол клетки) — выбери один из 5 видов:", 20, UI.SAGE_D, true, true))
+			var cur_bed := str(Game.state.cage.get("bedding", "paper"))
+			var owned_b: Array = Game.state.cage.get("owned_beddings", ["paper"])
+			for bid in ["paper", "corn", "wood", "fleece", "meadow"]:
+				var bd: Dictionary = Data.BEDDING_TYPES[bid]
+				var key: String = bid
+				var owned := key in owned_b
+				var active := cur_bed == key
+				var bt := "Выбрано ✓" if active else ("Постелить" if owned else "Купить")
+				_shop_swatch_row(body, bd.name, bd.desc, bd.col, bd.col2, 0 if owned else int(bd.price), bt, active, func():
+					if not active and Game.buy_bedding(key):
+						toast("Подстилка в клетке изменена: %s!" % bd.name)
+						open_shop("cages"))
+
+			body.add_child(UI.lbl("Развитие и улучшения клетки (видны в 3D и дают бонусы!):", 20, UI.SAGE_D, true, true))
+			for uid in ["cage_xl", "cage_royal", "auto_feeder", "eco_bottle", "cozy_lights", "deep_tray", "playpen"]:
 				var u: Dictionary = Data.UPGRADES[uid]
 				var key: String = uid
-				var done := (key == "cage_xl" and int(Game.state.cage.level) >= 2) or (key == "playpen" and bool(Game.state.playpen))
-				_shop_row(body, u.name, u.desc, u.icon, 0 if done else int(u.price), "Открыто ✓" if done else "Купить", func():
-					if not done and Game.buy_upgrade(key):
+				var done := Game.has_cage_upgrade(key)
+				var req := str(u.get("req", ""))
+				var locked := req != "" and not Game.has_cage_upgrade(req)
+				var bt := "Открыто ✓" if done else ("Нужен Ур. 2" if locked else "Улучшить")
+				_shop_row(body, u.name, u.desc, u.icon, 0 if (done or locked) else int(u.price), bt, func():
+					if not done and not locked and Game.buy_upgrade(key):
+						toast("Улучшение установлено: %s!" % u.name)
 						open_shop("cages"))
+
+			body.add_child(UI.lbl("Цвет каркаса клетки:", 20, UI.SAGE_D, true, true))
+			var cur_fr := str(Game.state.cage.get("frame", "graphite"))
+			var owned_f: Array = Game.state.cage.get("owned_frames", ["graphite"])
+			for fid in ["graphite", "white", "brass"]:
+				var fd: Dictionary = Data.FRAME_STYLES[fid]
+				var key: String = fid
+				var owned := key in owned_f
+				var active := cur_fr == key
+				var bt := "Выбрано ✓" if active else ("Применить" if owned else "Купить")
+				_shop_swatch_row(body, fd.name, fd.desc, fd.col, fd.col.lightened(0.22), 0 if owned else int(fd.price), bt, active, func():
+					if not active and Game.buy_frame(key):
+						toast("Каркас клетки обновлён: %s!" % fd.name)
+						open_shop("cages"))
+
+			body.add_child(UI.lbl("Дополнительные полки:", 20, UI.SAGE_D, true, true))
 		for iid in Data.ITEMS:
 			var it: Dictionary = Data.ITEMS[iid]
 			if it.cat != tab:
@@ -1114,6 +1128,108 @@ func open_shop(tab := "food") -> void:
 				if Game.buy_item(key):
 					toast("Куплено: %s! Установи через кнопку «Обустроить»." % it.name)
 					open_shop(tab))
+
+func _shop_swatch_row(body: VBoxContainer, title: String, desc: String, c1: Color, c2: Color, price: int, btn_text: String, active: bool, cb: Callable) -> void:
+	var c := UI.card(Color(0.94, 0.98, 0.94, 0.94) if active else Color(1, 1, 1, 0.78), 12)
+	var hb := UI.hb(12)
+	var sw := PanelContainer.new()
+	sw.custom_minimum_size = Vector2(58, 58)
+	sw.add_theme_stylebox_override("panel", UI.sb(c1, 14, c2, 5, 1, 0))
+	hb.add_child(sw)
+	var vb := UI.vb(3)
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(UI.lbl(title, 20, UI.BROWN, true, true))
+	vb.add_child(UI.lbl(desc, 16))
+	hb.add_child(vb)
+	var label := ("%d • %s" % [price, btn_text]) if price > 0 else btn_text
+	hb.add_child(UI.btn(label, "icons/coin" if price > 0 else "", cb, "secondary" if active else "primary", 48))
+	c.add_child(hb)
+	body.add_child(c)
+
+## Окно состояния клетки (открывается по кнопке с иконкой клетки слева сверху!)
+func open_cage_status() -> void:
+	var body := _open_modal("Состояние клетки", Vector2(780, 560))
+	var b: Dictionary = Game.state.cage.bowl
+	var w: Dictionary = Game.state.cage.water
+	var clean_v := int(clampf(Game.clean_avg(), 0.0, 100.0))
+	var icare := bool(Game.setting("interactive_care"))
+
+	# 1. Миска
+	var c_food := UI.card(Color(1, 1, 1, 0.85), 12)
+	var rf := UI.hb(12)
+	rf.add_child(UI.icon("icons/pellet_food", 52))
+	var vf := UI.vb(4)
+	vf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var extras := []
+	if int(b.get("veg", 0)) > 0: extras.append("овощи")
+	if int(b.get("seeds", 0)) > 0: extras.append("семечки")
+	if int(b.get("fruit", 0)) > 0: extras.append("фрукты")
+	var ex_s := (" • + " + ", ".join(extras)) if not extras.is_empty() else ""
+	vf.add_child(UI.lbl("Миска с кормом: %d%%%s" % [int(b.pellets), ex_s], 19, UI.BROWN, true, true))
+	var bf := UI.bar(float(b.pellets), UI.SAGE if float(b.pellets) >= 35 else UI.ACCENT, 14, 240)
+	bf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vf.add_child(bf)
+	rf.add_child(vf)
+	rf.add_child(UI.btn("Покормить", "", func(): CareActivities.open_feed(self), "primary", 48))
+	c_food.add_child(rf)
+	body.add_child(c_food)
+
+	# 2. Поилка
+	var c_wat := UI.card(Color(1, 1, 1, 0.85), 12)
+	var rw := UI.hb(12)
+	rw.add_child(UI.icon("icons/water_pitcher", 52))
+	var vw := UI.vb(4)
+	vw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vw.add_child(UI.lbl("Вода в поилке: %d%% (свежесть %d%%)" % [int(w.level), int(w.fresh)], 19, UI.BROWN, true, true))
+	var bw := UI.bar(float(w.level), Color(0.32, 0.62, 0.82) if float(w.level) >= 35 else UI.ACCENT, 14, 240)
+	bw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vw.add_child(bw)
+	rw.add_child(vw)
+	rw.add_child(UI.btn("Долить воды", "", func():
+		if icare:
+			CareActivities.open_water(self)
+		else:
+			toast(Game.finish_water_pour(false))
+			open_cage_status(), "primary", 48))
+	c_wat.add_child(rw)
+	body.add_child(c_wat)
+
+	# 3. Чистота
+	var c_cl := UI.card(Color(1, 1, 1, 0.85), 12)
+	var rc := UI.hb(12)
+	rc.add_child(UI.icon("icons/sponge", 52))
+	var vc := UI.vb(4)
+	vc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vc.add_child(UI.lbl("Чистота клетки: %d%% (поддон %d%% • лоток %d%%)" % [clean_v, int(Game.clean_value("litter")), int(Game.clean_value("tray"))], 19, UI.BROWN, true, true))
+	var bc := UI.bar(float(clean_v), UI.SAGE if clean_v >= 50 else UI.ACCENT, 14, 240)
+	bc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vc.add_child(bc)
+	rc.add_child(vc)
+	rc.add_child(UI.btn("Уборка", "", func(): open_care(), "primary", 48))
+	c_cl.add_child(rc)
+	body.add_child(c_cl)
+
+	# 4. Текущий пол (подстилка), уровень и улучшения клетки
+	var bed_d: Dictionary = Data.BEDDING_TYPES.get(str(Game.state.cage.get("bedding", "paper")), Data.BEDDING_TYPES.paper)
+	var fr_d: Dictionary = Data.FRAME_STYLES.get(str(Game.state.cage.get("frame", "graphite")), Data.FRAME_STYLES.graphite)
+	var lv := int(Game.state.cage.level)
+	var lv_name := "Ур. 3 • Королевский особняк" if lv >= 3 else ("Ур. 2 • Двухэтажный терем" if lv >= 2 else "Ур. 1 • Уютный дом")
+	var active_mods := []
+	for mid in ["auto_feeder", "eco_bottle", "cozy_lights", "deep_tray"]:
+		if Game.has_cage_upgrade(mid):
+			active_mods.append(Data.UPGRADES[mid].name)
+	var mod_s := ("Улучшения: " + ", ".join(active_mods)) if not active_mods.is_empty() else "Улучшения: пока базовые — загляни в магазин!"
+
+	var info_c := UI.card(Color(0.95, 0.93, 0.86, 0.92), 12)
+	var ivb := UI.vb(6)
+	ivb.add_child(UI.lbl("%s (питомцев: %d / %d)" % [lv_name, Game.live_rats().size(), Game.max_pets()], 19, UI.BROWN, true, true))
+	ivb.add_child(UI.lbl("Подстилка (пол): %s • Каркас: %s" % [bed_d.name, fr_d.name], 17, UI.SAGE_D, true, true))
+	ivb.add_child(UI.lbl(mod_s, 16, UI.BROWN.lightened(0.15)))
+	var go_shop := UI.btn("Сменить пол и улучшить клетку в магазине →", "icons/shop", func(): open_shop("cages"), "accent", 52)
+	go_shop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ivb.add_child(go_shop)
+	info_c.add_child(ivb)
+	body.add_child(info_c)
 
 func _shop_row(body: VBoxContainer, title: String, desc: String, icon_p: String, price: int, btn_text: String, cb: Callable) -> void:
 	var c := UI.card()

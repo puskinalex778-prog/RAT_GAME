@@ -155,6 +155,24 @@ func _run() -> void:
 	var pg_res: Dictionary = Game.call("finish_minigame", "pigeon", 14, 24)
 	_req(int(pg_res.best) >= 14, "pigeon minigame score not saved")
 
+	# Проверка v2.5: нет устаревшего совета про имена, есть 1-крысная иконка, окно клетки, 5 подстилок, улучшения клетки и физика хвоста
+	_req(ResourceLoader.exists("res://assets/icons/pet_one.png"), "Missing single rat icon pet_one.png")
+	for q in Data.QUESTS:
+		_req(str(q.id) != "t_names", "Obsolete quest t_names still present")
+	_req(Data.BEDDING_TYPES.size() == 5, "Expected 5 bedding types")
+	hud.call("open_cage_status")
+	await process_frame
+	hud.call("open_shop", "cages")
+	await process_frame
+	hud.call("_close_modal")
+	Game.state.coins = maxi(1500, int(Game.state.coins))
+	for bid in ["corn", "wood", "fleece", "meadow", "paper"]:
+		_req(Game.call("buy_bedding", bid), "buy_bedding failed for " + bid)
+	for uid in ["auto_feeder", "eco_bottle", "cozy_lights", "deep_tray"]:
+		Game.call("buy_upgrade", uid)
+		_req(Game.call("has_cage_upgrade", uid), "has_cage_upgrade failed for " + uid)
+	_req(rat.model._tail_idx.size() == 8, "Expected 8 tail bones for rope tail physics")
+
 	# Проверка ежедневных заданий, интерактивного ухода и мини-игр
 	Game.call("ensure_daily_quests")
 	var daily_d: Dictionary = Game.state.daily

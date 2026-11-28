@@ -550,7 +550,9 @@ func _build_cage() -> void:
 		Items3D.box(cage_root, Vector3(0.16, 0.52, 0.38), clip_m, Vector3(-HALF_X - 0.28, 0.32, cz))
 		Items3D.box(cage_root, Vector3(0.16, 0.52, 0.38), clip_m, Vector3(HALF_X + 0.28, 0.32, cz))
 
-	# Наполнитель (тёплая древесная стружка — отличный контраст для белых крысок!)
+	# Наполнитель / пол клетки (5 видов подстилки из магазина!)
+	var bed_id: String = str(Game.state.cage.get("bedding", "paper"))
+	var bed_d: Dictionary = Data.BEDDING_TYPES.get(bed_id, Data.BEDDING_TYPES.paper)
 	var floor_mi := MeshInstance3D.new()
 	var fb := BoxMesh.new()
 	fb.size = Vector3(HALF_X * 2.0, 0.12, HALF_Z * 2.0)
@@ -558,16 +560,27 @@ func _build_cage() -> void:
 	floor_mi.position = Vector3(0, -0.06, 0)
 	litter_mat = ShaderMaterial.new()
 	litter_mat.shader = load("res://shaders/litter.gdshader")
-	litter_mat.set_shader_parameter("col", th.litter)
+	litter_mat.set_shader_parameter("col", bed_d.col)
+	litter_mat.set_shader_parameter("col2", bed_d.col2)
+	litter_mat.set_shader_parameter("style", int(bed_d.style))
 	floor_mi.material_override = litter_mat
 	cage_root.add_child(floor_mi)
 
-	# Изящные графитово-тёплые прутья (задняя, левая, правая стенки + крыша + горизонтальные перекладины).
-	# Передняя грань — открытый панорамный проём с аккуратными боковыми секциями и рамой дверцы!
+	# Улучшение «Глубокий эко-поддон»: аккуратные угольные накладки и усиленный бортик
+	if Game.has_cage_upgrade("deep_tray"):
+		var eco_trim := Items3D.mat(Color(0.24, 0.30, 0.28), 0.38, "metal")
+		Items3D.box(cage_root, Vector3(12.6, 0.10, 0.28), eco_trim, Vector3(0, 0.32, HALF_Z + 0.16))
+		for cx in [-HALF_X - 0.22, HALF_X + 0.22]:
+			for cz in [-HALF_Z - 0.22, HALF_Z + 0.22]:
+				Items3D.box(cage_root, Vector3(0.28, 0.96, 0.28), eco_trim, Vector3(cx, -0.08, cz))
+
+	# Каркас и прутья (поддерживает 3 стиля цвета каркаса из магазина!)
+	var fr_id: String = str(Game.state.cage.get("frame", "graphite"))
+	var fr_d: Dictionary = Data.FRAME_STYLES.get(fr_id, Data.FRAME_STYLES.graphite)
 	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color(0.36, 0.34, 0.32)
-	metal.metallic = 0.42
-	metal.roughness = 0.44
+	metal.albedo_color = fr_d.col
+	metal.metallic = float(fr_d.metal)
+	metal.roughness = 0.40
 	var bar := CylinderMesh.new()
 	bar.top_radius = 0.022; bar.bottom_radius = 0.022; bar.height = 1.0; bar.radial_segments = 6; bar.rings = 1
 	var back_t := []
@@ -596,7 +609,7 @@ func _build_cage() -> void:
 	_multi(cage_root, bar, metal, back_t)
 
 	# Каркас клетки (4 угловые стойки + верхняя и нижняя рамки)
-	var frame := Items3D.mat(Color(0.32, 0.30, 0.28), 0.38, "metal")
+	var frame := Items3D.mat(fr_d.col.darkened(0.06), 0.35, "metal")
 	for sx in [-HALF_X - 0.04, HALF_X + 0.04]:
 		for sz in [-HALF_Z - 0.04, HALF_Z + 0.04]:
 			Items3D.box(cage_root, Vector3(0.11, H, 0.11), frame, Vector3(sx, H * 0.5, sz))
@@ -608,6 +621,26 @@ func _build_cage() -> void:
 	# Небольшие декоративные вертикальные перекладины по бокам передней рамки (широкий открытый проём в центре)
 	for fx in [-HALF_X + 0.55, HALF_X - 0.55]:
 		Items3D.cyl(cage_root, 0.022, 0.022, H - 0.4, metal, Vector3(fx, (H + 0.4) * 0.5, HALF_Z + 0.04), Vector3.ZERO, 6)
+
+	# Королевский особняк (Ур. 3): золотистая латунная декоративная корона по верху клетки
+	if level >= 3:
+		var gold := Items3D.mat(Color(0.86, 0.70, 0.32), 0.28, "metal")
+		Items3D.box(cage_root, Vector3(HALF_X * 2.0 + 0.26, 0.14, 0.14), gold, Vector3(0, H + 0.14, HALF_Z + 0.04))
+		for gx in [-HALF_X - 0.04, 0.0, HALF_X + 0.04]:
+			Items3D.sph(cage_root, Vector3(0.18, 0.18, 0.18), gold, Vector3(gx, H + 0.30, HALF_Z + 0.04))
+
+	# Тёплая LED-гирлянда на клетке (светящиеся огоньки вдоль верхнего края!)
+	if Game.has_cage_upgrade("cozy_lights"):
+		var bulb_m := StandardMaterial3D.new()
+		bulb_m.albedo_color = Color(1.0, 0.92, 0.65)
+		bulb_m.emission_enabled = true
+		bulb_m.emission = Color(1.0, 0.85, 0.48)
+		bulb_m.emission_energy_multiplier = 1.65
+		for bi in 13:
+			var u := float(bi) / 12.0
+			var bx := lerpf(-HALF_X + 0.3, HALF_X - 0.3, u)
+			var sag := sin(u * PI) * 0.48
+			Items3D.sph(cage_root, Vector3(0.12, 0.14, 0.12), bulb_m, Vector3(bx, H - 0.18 - sag, HALF_Z + 0.02))
 
 	# Полки (сплошные, с бортиком) и пандусы с поперечными рейками
 	var wood := Items3D.mat(Color(0.76, 0.59, 0.39), 0.72, "wood")
@@ -624,9 +657,22 @@ func _build_cage() -> void:
 	b.position = Vector3(3.45, 0, 1.35)
 	cage_root.add_child(b)
 	fixed.bowl = b
+	# Бункерная авто-кормушка рядом с миской!
+	if Game.has_cage_upgrade("auto_feeder"):
+		var hop := Node3D.new()
+		hop.position = Vector3(4.55, 0.0, 1.35)
+		Items3D.cyl(hop, 0.42, 0.48, 0.32, Items3D.mat(Color(0.28, 0.52, 0.46), 0.35), Vector3(0, 0.16, 0), Vector3.ZERO, 18)
+		var glass_h := Items3D.mat(Color(0.92, 0.94, 0.96, 0.45), 0.14)
+		Items3D.cyl(hop, 0.34, 0.38, 1.35, glass_h, Vector3(0, 0.98, 0), Vector3.ZERO, 18)
+		Items3D.cyl(hop, 0.28, 0.32, 0.95, Items3D.mat(Color(0.56, 0.39, 0.24), 0.85), Vector3(0, 0.78, 0), Vector3.ZERO, 16)
+		Items3D.cyl(hop, 0.38, 0.38, 0.16, Items3D.mat(Color(0.84, 0.68, 0.32), 0.32, "metal"), Vector3(0, 1.70, 0), Vector3.ZERO, 18)
+		cage_root.add_child(hop)
 
 	var bt := Items3D.bottle()
 	bt.position = Vector3(HALF_X + 0.40, 0.15, 0.55)
+	if Game.has_cage_upgrade("eco_bottle"):
+		bt.scale = Vector3(1.16, 1.15, 1.16)
+		Items3D.cyl(bt, 0.37, 0.37, 0.22, Items3D.mat(Color(0.84, 0.68, 0.32), 0.28, "metal"), Vector3(0, 1.48, 0), Vector3.ZERO, 20)
 	cage_root.add_child(bt)
 	fixed.bottle = bt
 
