@@ -201,13 +201,33 @@ func _tap(pos: Vector2) -> void:
 		else:
 			select_rat(best)
 		return
-	# Клик по памятной табличке в 3D-сцене
+	# Клик по памятной картине на стене комнаты
 	var pp := world.plaque_world_pos()
 	if not rig.cam.is_position_behind(pp):
 		var psp := rig.cam.unproject_position(pp)
 		if psp.distance_to(pos) < 110.0:
 			Sfx.play("click")
 			hud.open_dedication()
+			return
+	# Прямое интерактивное нажатие по 3D-поилке, миске и лотку прямо в клетке!
+	if world.fixed.has("bottle") and is_instance_valid(world.fixed.bottle):
+		var bp: Vector3 = world.fixed.bottle.global_position + Vector3(0, 2.0, 0)
+		if not rig.cam.is_position_behind(bp) and rig.cam.unproject_position(bp).distance_to(pos) < 88.0:
+			Sfx.play("click")
+			CareActivities.open_water(hud)
+			return
+	if world.fixed.has("bowl") and is_instance_valid(world.fixed.bowl):
+		var fp: Vector3 = world.fixed.bowl.global_position + Vector3(0, 0.3, 0)
+		if not rig.cam.is_position_behind(fp) and rig.cam.unproject_position(fp).distance_to(pos) < 84.0:
+			Sfx.play("click")
+			CareActivities.open_feed(hud)
+			return
+	if world.fixed.has("litter") and is_instance_valid(world.fixed.litter):
+		var lp: Vector3 = world.fixed.litter.global_position + Vector3(0, 0.4, 0)
+		if not rig.cam.is_position_behind(lp) and rig.cam.unproject_position(lp).distance_to(pos) < 84.0:
+			Sfx.play("click")
+			CareActivities.open_clean(hud, "tray")
+			return
 
 func _try_pet(pos: Vector2, amount: float) -> bool:
 	var sp := rig.cam.unproject_position(selected.focus_pos())

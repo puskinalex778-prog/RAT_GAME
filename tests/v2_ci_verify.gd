@@ -120,11 +120,40 @@ func _run() -> void:
 	await process_frame
 	hud.call("open_dedication")
 	await process_frame
+	hud.call("open_quests")
+	await process_frame
+	var care_cls = load("res://scripts/ui/care_activities.gd")
+	var mg_cls = load("res://scripts/ui/minigames.gd")
+	care_cls.open_feed(hud)
+	await process_frame
+	care_cls.open_water(hud)
+	await process_frame
+	care_cls.open_clean(hud, "litter")
+	await process_frame
+	mg_cls.open_hub(hud)
+	await process_frame
+	mg_cls.open_runner(hud)
+	await process_frame
+	mg_cls.open_maze(hud, false)
+	await process_frame
+	mg_cls.open_memory(hud, false)
+	await process_frame
 	hud.call("_close_modal")
 	main.call("play_arrival_cutscene", rat)
 	await process_frame
 	main.call("skip_arrival_cutscene")
 	await process_frame
+
+	# Проверка ежедневных заданий, интерактивного ухода и мини-игр
+	Game.call("ensure_daily_quests")
+	var daily_d: Dictionary = Game.state.daily
+	_req(daily_d.quests.size() == 3, "Expected 3 daily quests, got %d" % daily_d.quests.size())
+	var feed_res: Dictionary = Game.call("give_food_to_bowl", "seeds")
+	_req(bool(feed_res.ok), "give_food_to_bowl('seeds') failed")
+	var clean_res: Dictionary = Game.call("finish_interactive_clean", "litter", true)
+	_req(bool(clean_res.ok), "finish_interactive_clean('litter', true) failed")
+	var mg_res: Dictionary = Game.call("finish_minigame", "runner", 18, 15)
+	_req(int(mg_res.best) >= 18, "finish_minigame best score not saved")
 
 	Game.call("fill_bowl")
 	Game.call("refresh_water")

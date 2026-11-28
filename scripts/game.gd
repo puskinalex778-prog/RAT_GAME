@@ -51,9 +51,11 @@ func new_state() -> Dictionary:
 		"placed": {"f1": {"item": "wood_house", "color": 0, "rot": 0}, "h1": {"item": "hammock", "color": 0, "rot": 0},
 			"sa1": {"item": "chew_sticks", "color": 0, "rot": 0}, "sb1": {"item": "nesting_paper", "color": 0, "rot": 0}},
 		"inventory": {"sleeping_pouch": 1},
-		"food": {"pellets": 6, "veg": 4, "fruit": 3, "treat": 8},
+		"food": {"pellets": 6, "veg": 4, "fruit": 3, "seeds": 4, "drops": 3, "treat": 8, "bedding": 4},
 		"theme": "scandi", "owned_themes": ["scandi"], "playpen": false, "pen_safe": false,
 		"quests": {}, "ach": {}, "flags": {},
+		"daily": {"date": "", "streak": 0, "claimed_bonus": false, "quests": []},
+		"minigames": {"runner": {"best": 0, "plays": 0}, "maze": {"best": 0, "plays": 0}, "memory": {"best": 0, "plays": 0}},
 		"counters": {"pets": 0, "photos": 0, "tricks": 0, "cleans": 0, "days": 0, "best_bond": 0, "max_trust": 0, "games": 0},
 		"days_seen": [], "coin_cd": {}, "treat_log": [], "clean_log": [],
 		"album": [],
@@ -165,6 +167,10 @@ func set_flag(k: String, v := true) -> void:
 
 func count(k: String, n := 1) -> void:
 	state.counters[k] = int(state.counters.get(k, 0)) + n
+	if k == "pets":
+		daily_progress("pet", n)
+	elif k == "photos":
+		daily_progress("photo", n)
 	check_quests()
 
 func counter_max(k: String, v: int) -> void:
@@ -189,6 +195,7 @@ func fill_bowl() -> String:
 	set_flag("bowl_filled")
 	if was < 40.0:
 		earn(3, "bowl", 1800)
+	daily_progress("feed", 1)
 	changed.emit()
 	return "Миска наполнена полнорационным кормом."
 
@@ -197,14 +204,105 @@ func refresh_water() -> String:
 	set_flag("water_checked")
 	Sfx.play("water")
 	if w.level >= 95.0 and w.fresh >= 90.0:
+		daily_progress("water", 1)
 		return "Вода свежая, поилка полная."
 	var was: float = minf(w.level, w.fresh)
 	w.level = 100.0
 	w.fresh = 100.0
 	if was < 60.0:
 		earn(3, "water", 1800)
+	daily_progress("water", 1)
 	changed.emit()
 	return "Свежая вода налита."
+
+## Интерактивное кормление из инвентаря: игрок выбирает конкретный корм и добавляет его в миску!
+func give_food_to_bowl(food_id: String) -> Dictionary:
+	if not Data.FOODS.has(food_id) or food_id == "bedding":
+		return {"ok": false, "msg": "Этот предмет не для миски."}
+	var have := int(state.food.get(food_id, 0))
+	if have <= 0:
+		return {"ok": false, "need_shop": true, "msg": "«%s» закончился — можно купить в магазине!" % Data.FOODS[food_id].name}
+	var b: Dictionary = state.cage.bowl
+	match food_id:
+		"pellets":
+			if float(b.pellets) >= 98.0:
+				return {"ok": false, "msg": "Миска уже до краёв полна корма!"}
+			state.food.pellets = have - 1
+			b.pellets = minf(100.0, float(b.pellets) + 50.0)
+			set_flag("bowl_filled")
+			Sfx.play("crunch")
+			earn(4, "bowl_feed", 600)
+		"veg":
+			if int(b.veg) >= 3:
+				return {"ok": false, "msg": "В миске уже много свежих овощей!"}
+			state.food.veg = have - 1
+			b.veg = int(b.veg) + 1
+			b.veg_time = now()
+			Sfx.play("pop")
+			earn(3, "extra_veg", 600)
+		"fruit":
+			if int(b.fruit) >= 2:
+				return {"ok": false, "msg": "В миске уже достаточно фруктов и ягод!"}
+			state.food.fruit = have - 1
+			b.fruit = int(b.fruit) + 1
+			b.veg_time = now()
+			Sfx.play("pop")
+			earn(3, "extra_fruit", 600)
+		"seeds":
+			state.food.seeds = have - 1
+			b.pellets = minf(100.0, float(b.pellets) + 25.0)
+			for r in live_rats():
+				r.satiety = minf(100.0, float(r.satiety) + 10.0)
+				r.variety = minf(100.0, float(r.variety) + 15.0)
+			Sfx.play("crunch")
+			earn(3, "extra_seeds", 600)
+		"drops", "treat":
+			state.food[food_id] = have - 1
+			for r in live_rats():
+				r.satiety = minf(100.0, float(r.satiety) + 8.0)
+				change_trust(r, 3.0 if food_id == "drops" else 2.0)
+			Sfx.play("sparkle")
+			earn(3, "extra_drops", 600)
+	daily_progress("feed", 1)
+	check_quests()
+	changed.emit()
+	return {"ok": true, "msg": "Добавлено в миску: %s!" % Data.FOODS[food_id].name}
+
+## Интерактивное наполнение поилки водой (постепенно, пока игрок льёт воду)
+func pour_water_step(amount: float) -> float:
+	var w: Dictionary = state.cage.water
+	w.level = clampf(float(w.level) + amount, 0.0, 100.0)
+	w.fresh = clampf(float(w.fresh) + amount * 1.15, 0.0, 100.0)
+	changed.emit()
+	return float(w.level)
+
+func finish_water_pour(perfect := false) -> String:
+	var w: Dictionary = state.cage.water
+	w.level = maxf(float(w.level), 95.0)
+	w.fresh = 100.0
+	set_flag("water_checked")
+	var bonus := 6 if perfect else 4
+	var paid := earn(bonus, "water_pour", 300)
+	daily_progress("water", 1)
+	Sfx.play("sparkle")
+	changed.emit()
+	save_game()
+	return ("Идеально! Свежая вода налита (+%d монет)" % bonus) if paid else "Поилка полна чистой свежей воды!"
+
+## Интерактивная уборка и замена наполнителя (с расходом пачки наполнителя из инвентаря!)
+func finish_interactive_clean(area: String, use_bedding := false) -> Dictionary:
+	if use_bedding:
+		var have := int(state.food.get("bedding", 0))
+		if have <= 0:
+			return {"ok": false, "need_shop": true, "msg": "Свежий наполнитель закончился — купи пачку в магазине!"}
+		state.food.bedding = have - 1
+	var msg := cleaned(area)
+	daily_progress("clean", 1)
+	var paid := earn(8 if use_bedding else 5, "clean_act_" + area, 300)
+	save_game()
+	if paid:
+		msg += " (+%d монет)" % (8 if use_bedding else 5)
+	return {"ok": true, "msg": msg}
 
 func give_bowl_extra(kind: String) -> String:
 	var b: Dictionary = state.cage.bowl
@@ -246,6 +344,7 @@ func hand_treat(r: Dictionary) -> String:
 		return "%s берёт угощение, но лакомств сегодня уже много. Лучше погладить или поиграть." % r.name
 	r.satiety = minf(100.0, float(r.satiety) + 4.0)
 	change_trust(r, 2.5)
+	daily_progress("treat", 1)
 	return "%s аккуратно берёт угощение лапками." % r.name
 
 ## Вызывается ИИ крыски, когда она поела из миски
@@ -321,6 +420,7 @@ func train_trick(r: Dictionary, trick_id: String, use_treat := true) -> Dictiona
 		toast.emit("%s выучил(а) трюк «%s»! +20 монет" % [r.name, Data.TRICKS[trick_id].name])
 	else:
 		earn(3, "train_" + str(r.id) + "_" + trick_id, 30.0)
+	daily_progress("train", 1)
 	check_quests()
 	changed.emit()
 	return {"progress": nxt, "learned_now": learned_now, "used_treat": used}
@@ -803,6 +903,141 @@ func mark_day() -> void:
 			state.days_seen.pop_front()
 		state.counters.days = int(state.counters.days) + 1
 		check_quests()
+	ensure_daily_quests()
+
+# =====================================================================
+#  Ежедневные задания (обновляются каждый календарный день!) и мини-игры
+# =====================================================================
+func today_str() -> String:
+	return Time.get_date_string_from_unix_time(int(now()))
+
+func ensure_daily_quests() -> void:
+	if state.is_empty():
+		return
+	if not state.has("daily") or typeof(state.daily) != TYPE_DICTIONARY:
+		state.daily = {"date": "", "streak": 0, "claimed_bonus": false, "quests": []}
+	var today := today_str()
+	if str(state.daily.get("date", "")) == today and not state.daily.get("quests", []).is_empty():
+		return
+	# Вычисляем серию дней (streak)
+	var prev_date := str(state.daily.get("date", ""))
+	var yesterday := Time.get_date_string_from_unix_time(int(now()) - int(DAY))
+	var streak := int(state.daily.get("streak", 0))
+	if prev_date == yesterday:
+		streak += 1
+	else:
+		streak = 1
+	# Детерминированно выбираем 3 свежих задания на сегодня: 1 уход + 1 общение + 1 мини-игра!
+	var drng := RandomNumberGenerator.new()
+	drng.seed = hash("rathome_daily_" + today)
+	var by_cat := {"care": [], "bond": [], "game": []}
+	for q in Data.DAILY_POOL:
+		by_cat[q.cat].append(q)
+	var picked := []
+	for cat in ["care", "bond", "game"]:
+		var arr: Array = by_cat[cat]
+		var tmpl: Dictionary = arr[drng.randi() % arr.size()]
+		picked.append({
+			"id": tmpl.id, "kind": tmpl.kind, "name": tmpl.name,
+			"need": int(tmpl.need), "progress": 0,
+			"reward": int(tmpl.reward), "claimed": false,
+		})
+	state.daily = {"date": today, "streak": streak, "claimed_bonus": false, "quests": picked}
+	changed.emit()
+
+func daily_progress(kind: String, n := 1) -> void:
+	if state.is_empty():
+		return
+	ensure_daily_quests()
+	var updated := false
+	for q in state.daily.quests:
+		if str(q.kind) == kind and int(q.progress) < int(q.need):
+			var before := int(q.progress)
+			q.progress = mini(int(q.need), before + n)
+			updated = true
+			if before < int(q.need) and int(q.progress) >= int(q.need):
+				Sfx.play("chime")
+				toast.emit("Ежедневное задание готово: «%s»! Забери награду в «Заданиях»." % q.name)
+	if updated:
+		changed.emit()
+
+func claim_daily(idx: int) -> bool:
+	ensure_daily_quests()
+	var qs: Array = state.daily.quests
+	if idx < 0 or idx >= qs.size():
+		return false
+	var q: Dictionary = qs[idx]
+	if bool(q.claimed) or int(q.progress) < int(q.need):
+		return false
+	q.claimed = true
+	add_coins(int(q.reward))
+	Sfx.play("chime")
+	save_game()
+	changed.emit()
+	return true
+
+func all_daily_done() -> bool:
+	ensure_daily_quests()
+	var qs: Array = state.daily.quests
+	if qs.is_empty():
+		return false
+	for q in qs:
+		if int(q.progress) < int(q.need):
+			return false
+	return true
+
+func claim_daily_bonus() -> bool:
+	ensure_daily_quests()
+	if bool(state.daily.claimed_bonus) or not all_daily_done():
+		return false
+	state.daily.claimed_bonus = true
+	add_coins(Data.DAILY_BONUS)
+	Sfx.play("sparkle")
+	save_game()
+	changed.emit()
+	return true
+
+func daily_unclaimed_count() -> int:
+	if state.is_empty():
+		return 0
+	ensure_daily_quests()
+	var n := 0
+	for q in state.daily.quests:
+		if not bool(q.claimed) and int(q.progress) >= int(q.need):
+			n += 1
+	if all_daily_done() and not bool(state.daily.claimed_bonus):
+		n += 1
+	return n
+
+func minigame_best(game_id: String) -> int:
+	if not state.has("minigames") or not state.minigames.has(game_id):
+		return 0
+	return int(state.minigames[game_id].get("best", 0))
+
+func finish_minigame(game_id: String, score: int, coins_earned: int) -> Dictionary:
+	if not state.has("minigames"):
+		state.minigames = {}
+	if not state.minigames.has(game_id):
+		state.minigames[game_id] = {"best": 0, "plays": 0}
+	var rec: Dictionary = state.minigames[game_id]
+	var is_record := score > int(rec.get("best", 0))
+	if is_record:
+		rec.best = score
+	rec.plays = int(rec.get("plays", 0)) + 1
+	if coins_earned > 0:
+		add_coins(coins_earned)
+	# Радость и доверие крысок растут от совместных игр!
+	for r in live_rats():
+		r.stress = maxf(0.0, float(r.stress) - 8.0)
+		r.comfort = minf(100.0, float(r.comfort) + 6.0)
+		change_trust(r, 1.5)
+	count("games")
+	if game_id == "maze":
+		set_flag("maze_done")
+	daily_progress(game_id, 1)
+	save_game()
+	changed.emit()
+	return {"is_record": is_record, "best": int(rec.best), "coins": coins_earned}
 
 # =====================================================================
 #  Сохранение
@@ -863,6 +1098,12 @@ func _migrate(s: Dictionary) -> Dictionary:
 	for k in base.counters:
 		if not s.counters.has(k):
 			s.counters[k] = base.counters[k]
+	for k in base.food:
+		if not s.food.has(k):
+			s.food[k] = base.food[k]
+	for k in base.minigames:
+		if not s.minigames.has(k):
+			s.minigames[k] = base.minigames[k]
 	# JSON превращает int в float: приводим ключевые числа
 	s.coins = int(s.coins)
 	s.next_id = int(s.next_id)

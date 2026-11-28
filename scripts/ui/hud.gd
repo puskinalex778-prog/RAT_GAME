@@ -19,6 +19,11 @@ var pets_lbl: Label
 var pet_mode_btn: Button
 var play_mode_btn: Button
 var pen_switch_btn: Button
+var quests_btn: Button
+var needs_bar: HBoxContainer
+var need_food_btn: Button
+var need_water_btn: Button
+var need_clean_btn: Button
 var toast_panel: PanelContainer
 var toast_lbl: Label
 var _toast_t := 0.0
@@ -89,7 +94,7 @@ func is_over_ui(pos: Vector2) -> bool:
 	if decor_ui and decor_ui.visible:
 		return _hit_visible_buttons(decor_ui, pos)
 	if hud_box and hud_box.visible:
-		for c in [top_bar, hint_wrap, sel_panel, dock_wrap]:
+		for c in [top_bar, needs_bar, hint_wrap, sel_panel, dock_wrap]:
 			if c and c.visible and c.get_global_rect().has_point(pos):
 				return true
 	return false
@@ -173,6 +178,20 @@ func _build_main_hud() -> void:
 	top_bar.add_child(UI.btn("♥", "", func(): open_dedication(), "accent", 52))
 	top_bar.add_child(UI.btn("", "icons/settings", func(): open_settings(), "secondary", 52))
 
+	# --- Живые индикаторы потребностей клетки (нажми на любой — откроется интерактивный уход!) ---
+	needs_bar = UI.hb(8)
+	needs_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	need_food_btn = UI.btn("Корм 100%", "icons/pellet_food", func(): CareActivities.open_feed(self), "secondary", 40)
+	need_food_btn.add_theme_font_size_override("font_size", 16)
+	need_water_btn = UI.btn("Вода 100%", "icons/water_pitcher", func(): CareActivities.open_water(self), "secondary", 40)
+	need_water_btn.add_theme_font_size_override("font_size", 16)
+	need_clean_btn = UI.btn("Чистота 100%", "icons/sponge", func(): CareActivities.open_clean(self, "litter"), "secondary", 40)
+	need_clean_btn.add_theme_font_size_override("font_size", 16)
+	needs_bar.add_child(need_food_btn)
+	needs_bar.add_child(need_water_btn)
+	needs_bar.add_child(need_clean_btn)
+	vbox.add_child(needs_bar)
+
 	# --- Мягкая стартовая подсказка (можно скрыть) ---
 	hint_wrap = PanelContainer.new()
 	hint_wrap.add_theme_stylebox_override("panel", UI.sb(Color(0.99, 0.96, 0.89, 0.94), 18, UI.SAGE, 2, 3, 8))
@@ -207,7 +226,9 @@ func _build_main_hud() -> void:
 	dock.add_child(UI.btn("Питомцы", "icons/pets", func(): open_pets_list(), "secondary", 58))
 	dock.add_child(UI.btn("Магазин", "icons/shop", func(): open_shop("food"), "secondary", 58))
 	dock.add_child(UI.btn("Уход", "icons/pellet_food", func(): open_care(), "secondary", 58))
-	dock.add_child(UI.btn("Задания", "icons/quests", func(): open_quests(), "secondary", 58))
+	dock.add_child(UI.btn("Игры", "icons/training_target", func(): MiniGames.open_hub(self), "primary", 58))
+	quests_btn = UI.btn("Задания", "icons/quests", func(): open_quests(), "secondary", 58)
+	dock.add_child(quests_btn)
 	dock.add_child(UI.btn("Альбом", "icons/camera", func(): open_album(), "secondary", 58))
 	pen_switch_btn = UI.btn("Манеж", "habitats/playpen", func():
 		var next := "pen" if main.view_area == "cage" else "cage"
@@ -404,6 +425,20 @@ func refresh_soft() -> void:
 		pb.text = str(Game.live_rats().size())
 	if pen_switch_btn:
 		pen_switch_btn.visible = bool(Game.state.playpen)
+	if needs_bar:
+		needs_bar.visible = bool(Game.state.intro_done)
+		if need_food_btn:
+			var fp := int(Game.state.cage.bowl.pellets)
+			need_food_btn.text = "Миска %d%%" % fp
+		if need_water_btn:
+			var wp := int(Game.state.cage.water.level)
+			need_water_btn.text = "Вода %d%%" % wp
+		if need_clean_btn:
+			var cp := int(clampf(Game.clean_avg(), 0.0, 100.0))
+			need_clean_btn.text = "Чистота %d%%" % cp
+	if quests_btn:
+		var unc := Game.daily_unclaimed_count()
+		quests_btn.text = ("Задания (%d)" % unc) if unc > 0 else "Задания"
 	_refresh_hint()
 	on_selection()
 
@@ -669,18 +704,6 @@ func _build_live_3d_preview() -> Control:
 
 	wrap.add_child(frame)
 
-	# Кнопки просмотра поз прямо на витрине
-	var poses := UI.hb(6)
-	poses.alignment = BoxContainer.ALIGNMENT_CENTER
-	for p_item in [["Обнюх.", "Idle_Sniff"], ["Стойка", "Rear_Beg"], ["Ест", "Eat_Nibble"], ["Спит", "Sleep_Curl"]]:
-		var clip_id: String = p_item[1]
-		var pb := UI.btn(p_item[0], "", func():
-			if _preview_rat and is_instance_valid(_preview_rat):
-				_preview_rat.play_clip(clip_id, 1.0), "secondary", 40)
-		pb.add_theme_font_size_override("font_size", 16)
-		poses.add_child(pb)
-	wrap.add_child(poses)
-
 	var hint := UI.lbl("Покрути крыску пальцем или мышкой на 360°", 15, UI.BROWN.lightened(0.22), true, false)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	wrap.add_child(hint)
@@ -692,11 +715,11 @@ func _build_customizer_controls(body: VBoxContainer, on_confirm: Callable, confi
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(split)
 
-	# Слева: живая 3D-крыска
+	# Слева: чистая живая 3D-крыска (без лишних кнопок анимаций!)
 	split.add_child(_build_live_3d_preview())
 
-	# Справа: имя, пол, визуальный выпадающий список окрасов, ушки/шерсть/глаза
-	var right := UI.vb(12)
+	# Справа: имя + кубик случайного имени + быстрые варианты имён + пол + выпадающий список окрасов
+	var right := UI.vb(10)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	split.add_child(right)
 
@@ -709,8 +732,35 @@ func _build_customizer_controls(body: VBoxContainer, on_confirm: Callable, confi
 	name_ed.text_changed.connect(func(v): _custom_name = v)
 	top.add_child(name_ed)
 
+	# Игровой кубик 🎲 — генерирует случайное имя по выбранному полу!
+	var dice_btn := UI.btn("🎲", "", func():
+		var pool: Array = Data.NAMES_M if _custom_sex == "m" else Data.NAMES_F
+		var pick: String = pool[Game.rng.randi() % pool.size()]
+		if pick == _custom_name and pool.size() > 1:
+			pick = pool[(pool.find(pick) + 1) % pool.size()]
+		_custom_name = pick
+		name_ed.text = pick, "accent", 50)
+	dice_btn.custom_minimum_size = Vector2(56, 50)
+	dice_btn.tooltip_text = "Случайное имя"
+	dice_btn.add_theme_font_size_override("font_size", 24)
+	top.add_child(dice_btn)
+
 	var refs := {}
 	var desc_lbl := UI.lbl("", 17, UI.SAGE_D, true, true)
+	var name_chips := HFlowContainer.new()
+	name_chips.add_theme_constant_override("h_separation", 6)
+	name_chips.add_theme_constant_override("v_separation", 6)
+
+	var rebuild_name_chips := func():
+		UI.clear(name_chips)
+		var pool: Array = Data.NAMES_M if _custom_sex == "m" else Data.NAMES_F
+		for i in mini(6, pool.size()):
+			var sug: String = pool[i]
+			var cb := UI.btn(sug, "", func():
+				_custom_name = sug
+				name_ed.text = sug, "secondary", 36)
+			cb.add_theme_font_size_override("font_size", 15)
+			name_chips.add_child(cb)
 
 	var sync_ui := func():
 		_set_btn_style(refs["m"], "primary" if _custom_sex == "m" else "secondary")
@@ -723,15 +773,19 @@ func _build_customizer_controls(body: VBoxContainer, on_confirm: Callable, confi
 
 	var btn_m := UI.btn("♂ Самец", "", func():
 		_custom_sex = "m"
+		rebuild_name_chips.call()
 		sync_ui.call(), "primary" if _custom_sex == "m" else "secondary", 50)
 	var btn_f := UI.btn("♀ Самка", "", func():
 		_custom_sex = "f"
+		rebuild_name_chips.call()
 		sync_ui.call(), "primary" if _custom_sex == "f" else "secondary", 50)
 	refs["m"] = btn_m
 	refs["f"] = btn_f
 	top.add_child(btn_m)
 	top.add_child(btn_f)
 	right.add_child(top)
+	right.add_child(name_chips)
+	rebuild_name_chips.call()
 
 	# Визуальный выпадающий список всех 21 окрасов с миниатюрами!
 	right.add_child(UI.lbl("Окрас (выпадающий список — смотри на крыску слева):", 19, UI.BROWN, false, true))
@@ -1020,37 +1074,45 @@ func _shop_row(body: VBoxContainer, title: String, desc: String, icon_p: String,
 	body.add_child(c)
 
 # =====================================================================
-#  5. Уход, кормление миски и мягкая уборка
+#  5. Интерактивный уход: кормление из инвентаря, долив поилки и уборка
 # =====================================================================
 func open_care() -> void:
-	var body := _open_modal("Уход и уют клетки", Vector2(760, 520))
-	var f: Dictionary = Game.state.food
-	var row1 := UI.hb(10)
-	row1.add_child(UI.btn("Насыпать корм (%d)" % int(f.pellets), "icons/pellet_food", func():
-		toast(Game.fill_bowl()); open_care(), "primary", 58))
-	row1.add_child(UI.btn("Свежая вода", "icons/water_pitcher", func():
-		toast(Game.refresh_water()); open_care(), "primary", 58))
+	var body := _open_modal("Уход за клеткой и питомцами", Vector2(800, 560))
+	var b: Dictionary = Game.state.cage.bowl
+	var w: Dictionary = Game.state.cage.water
+	var bed_have := int(Game.state.food.get("bedding", 0))
+
+	body.add_child(UI.lbl("Выбери действие — ухаживай за крысками вручную (также можно нажимать прямо на миску, поилку и лоток в клетке!):", 18, UI.SAGE_D, true, true))
+
+	var row1 := UI.hb(12)
+	var feed_btn := UI.btn("Покормить из инвентаря (миска %d%%)" % int(b.pellets), "icons/pellet_food", func():
+		CareActivities.open_feed(self), "primary", 64)
+	feed_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var water_btn := UI.btn("Налить воды в поилку (%d%%)" % int(w.level), "icons/water_pitcher", func():
+		CareActivities.open_water(self), "primary", 64)
+	water_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row1.add_child(feed_btn)
+	row1.add_child(water_btn)
 	body.add_child(row1)
 
-	var row2 := UI.hb(10)
-	row2.add_child(UI.btn("Добавить овощи (%d)" % int(f.veg), "icons/vegetables", func():
-		toast(Game.give_bowl_extra("veg")); open_care(), "secondary", 54))
-	row2.add_child(UI.btn("Добавить фрукты (%d)" % int(f.fruit), "icons/fruit_treat", func():
-		toast(Game.give_bowl_extra("fruit")); open_care(), "secondary", 54))
-	body.add_child(row2)
-
-	body.add_child(UI.lbl("Мягкая уборка (общая чистота: %d%%):" % int(Game.clean_avg()), 21, UI.BROWN, false, true))
+	body.add_child(UI.lbl("Интерактивная уборка (общая чистота: %d%% • Наполнитель в инвентаре: %d пач.):" % [int(clampf(Game.clean_avg(), 0.0, 100.0)), bed_have], 19, UI.BROWN, true, true))
 	for area_k in ["litter", "tray", "bowls", "shelves", "hammock", "leftovers"]:
 		var ak: String = area_k
-		var val := int(Game.clean_value(ak))
-		var cr := UI.hb(10)
-		var l := UI.lbl("%s — %d%%" % [Game.CLEAN_AREAS[ak], val], 19)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cr.add_child(l)
-		cr.add_child(UI.btn("Освежить", "icons/sponge", func():
-			toast(Game.cleaned(ak))
-			open_care(), "secondary", 46))
-		body.add_child(cr)
+		var val := int(clampf(Game.clean_value(ak), 0.0, 100.0))
+		var card := UI.card(Color(1, 1, 1, 0.80), 10)
+		var cr := UI.hb(12)
+		var vb := UI.vb(4)
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var hint_s := " (убрать старый + насыпать свежий)" if ak in ["litter", "tray"] else " (почистить губкой)"
+		vb.add_child(UI.lbl("%s — %d%%%s" % [Game.CLEAN_AREAS[ak], val, hint_s], 18, UI.BROWN, true, true))
+		var bar := UI.bar(float(val), UI.SAGE, 14, 240)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.add_child(bar)
+		cr.add_child(vb)
+		cr.add_child(UI.btn("Убрать 🧽" if not ak in ["litter", "tray"] else "Поменять", "icons/sponge", func():
+			CareActivities.open_clean(self, ak), "accent" if val < 75 else "secondary", 48))
+		card.add_child(cr)
+		body.add_child(card)
 
 # =====================================================================
 #  6. Дрессировка трюков (с 3D-реквизитом)
@@ -1088,11 +1150,71 @@ func open_training(r: Rat) -> void:
 		_close_modal(), "secondary", 56))
 
 # =====================================================================
-#  7. Задания и достижения
+#  7. Ежедневные задания (обновляются каждый день!), основные задания и достижения
 # =====================================================================
 func open_quests() -> void:
-	var body := _open_modal("Задания и достижения", Vector2(780, 540))
-	body.add_child(UI.lbl("Задания:", 22, UI.BROWN, false, true))
+	Game.ensure_daily_quests()
+	var body := _open_modal("Задания и достижения ⭐", Vector2(820, 580))
+
+	var daily: Dictionary = Game.state.daily
+	var d_hdr := UI.hb(10)
+	var d_title := UI.lbl("Ежедневные задания (%s)" % str(daily.get("date", "")), 22, UI.SAGE_D, false, true)
+	d_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d_hdr.add_child(d_title)
+	d_hdr.add_child(UI.lbl("Серия: %d дн. 🔥" % int(daily.get("streak", 1)), 20, UI.ACCENT, false, true))
+	body.add_child(d_hdr)
+
+	var dqs: Array = daily.get("quests", [])
+	for i in dqs.size():
+		var q: Dictionary = dqs[i]
+		var idx: int = i
+		var prog := int(q.progress)
+		var need := int(q.need)
+		var ready := prog >= need
+		var claimed := bool(q.claimed)
+		var bg := Color(0.88, 0.96, 0.90, 0.92) if claimed else (Color(0.99, 0.95, 0.82, 0.95) if ready else Color(1, 1, 1, 0.82))
+		var card := UI.card(bg, 12)
+		var hb := UI.hb(12)
+		var vb := UI.vb(4)
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.add_child(UI.lbl("%s (%d/%d)" % [str(q.name), prog, need], 19, UI.BROWN, true, true))
+		var pb := UI.bar(float(prog) / maxf(1.0, float(need)) * 100.0, UI.SAGE, 14, 240)
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.add_child(pb)
+		hb.add_child(vb)
+		if claimed:
+			hb.add_child(UI.lbl("✓ Получено", 18, UI.SAGE_D, false, true))
+		elif ready:
+			hb.add_child(UI.btn("Забрать +%d" % int(q.reward), "icons/coin", func():
+				if Game.claim_daily(idx):
+					toast("Получена ежедневная награда +%d монет!" % int(q.reward))
+					open_quests(), "accent", 48))
+		else:
+			hb.add_child(UI.lbl("+%d" % int(q.reward), 19, UI.SAGE_D, false, true))
+		card.add_child(hb)
+		body.add_child(card)
+
+	# Бонус дня за все 3 ежедневных задания!
+	var bonus_ready := Game.all_daily_done()
+	var bonus_claimed := bool(daily.get("claimed_bonus", false))
+	var b_card := UI.card(Color(0.98, 0.93, 0.78, 0.95) if bonus_ready and not bonus_claimed else Color(0.95, 0.92, 0.86, 0.85), 12)
+	var b_row := UI.hb(12)
+	var b_lbl := UI.lbl("🎁 Бонус дня за выполнение всех 3 заданий: +%d монет" % Data.DAILY_BONUS, 19, UI.BROWN, true, true)
+	b_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_row.add_child(b_lbl)
+	if bonus_claimed:
+		b_row.add_child(UI.lbl("✓ Забрано", 18, UI.SAGE_D, false, true))
+	elif bonus_ready:
+		b_row.add_child(UI.btn("Забрать +%d!" % Data.DAILY_BONUS, "icons/coin", func():
+			if Game.claim_daily_bonus():
+				toast("🎁 Бонус дня получен: +%d монет!" % Data.DAILY_BONUS)
+				open_quests(), "accent", 50))
+	else:
+		b_row.add_child(UI.lbl("Обновляется каждый день", 16, UI.BROWN.lightened(0.25), false, false))
+	b_card.add_child(b_row)
+	body.add_child(b_card)
+
+	body.add_child(UI.lbl("Основные задания:", 22, UI.BROWN, false, true))
 	for q in Data.QUESTS:
 		var done := bool(Game.state.quests.get(q.id, false))
 		var c := UI.card(Color(0.90, 0.96, 0.91, 0.85) if done else Color(1, 1, 1, 0.72))

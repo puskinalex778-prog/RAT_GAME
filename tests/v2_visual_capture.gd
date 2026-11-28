@@ -1,19 +1,20 @@
 extends Node3D
-## Визуальная проверка RAT HOME v2.1 в реальном Godot 4.3 GL Compatibility:
-## 1) godot_v2_launch.png — Приветствие с чётким жирным шрифтом на фоне настоящей 3D-комнаты, комода, клетки и картины
-## 2) godot_v2_customizer.png — Визуальный выбор крыски: живая 3D-витрина слева + выпадающий список окрасов справа
-## 3) godot_v2_cutscene.png — 3D-кат-сцена с картонным домиком-переноской и выходящей крыской
-## 4) godot_v2_room_front.png — Общий вид 3D-комнаты, комода, клетки, картины на стене и всех предметов
-## 5) godot_v2_room_left.png — Повёрнутый вид 3/4 слева (окно, стеллаж, домик со сквозным входом, полки, пандусы)
-## 6) godot_v2_room_right.png — Повёрнутый вид 3/4 справа (миска внутри, поилка снаружи с носиком, лоток, картина, лампа)
-## 7) godot_v2_cage_closeup.png — Крупный план предметов внутри клетки (домик, миска, поилка, лоток, крыска на стружке)
+## Визуальная проверка RAT HOME v2.2 в реальном Godot 4.3 OpenGL ES 3.0:
+## 1) v22_customizer.png — Выбор крыски БЕЗ кнопок анимаций, с кубиком 🎲 и вариантами имён снизу
+## 2) v22_care_feed.png — Интерактивное кормление с выбором корма из инвентаря и живой миской
+## 3) v22_care_water.png — Интерактивная поилка с уровнем воды и кнопкой налива
+## 4) v22_care_clean.png — Интерактивная двухэтапная уборка наполнителя
+## 5) v22_daily_quests.png — Ежедневные задания + бонус дня
+## 6) v22_game_runner.png — Мини-игра 1: Бег за семечками
+## 7) v22_game_maze.png — Мини-игра 2: Картонный лабиринт
+## 8) v22_game_memory.png — Мини-игра 3: Мемори (Запоминалка)
 
 var out_dir := "C:/Users/worsan/.gemini/antigravity/brain/f6a12bf2-59f3-4b6e-9b60-96f146f0c676/renders/"
 
 func _ready() -> void:
 	call_deferred("_run")
 
-func _snap(name: String, frames := 14) -> void:
+func _snap(name: String, frames := 12) -> void:
 	for i in frames:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
@@ -26,81 +27,43 @@ func _run() -> void:
 		out_dir = env_out.rstrip("/") + "/"
 	DirAccess.make_dir_recursive_absolute(out_dir)
 
-	# 1. Стартовое окно приветствия (без таблички и без выбора происхождения)
-	Game.state.intro_done = false
+	Game.state.intro_done = true
 	var main_ps := load("res://scenes/main.tscn") as PackedScene
 	var main := main_ps.instantiate() as Main
 	get_tree().root.add_child(main)
-	await _snap("godot_v2_launch.png", 16)
+	main.hud.refresh_soft()
 
-	# 2. Визуальный выбор крыски в зоомагазине (выпадающий список + живая 3D-крыска)
+	# 1. Обновлённый выбор крыски (без кнопок анимаций, с кубиком и быстрыми именами!)
 	main.hud._show_intro_customizer()
-	await _snap("godot_v2_customizer.png", 18)
+	await _snap("v22_customizer.png", 16)
 
-	# 3. 3D-кат-сцена прибытия в картонном домике (момент раскрытия створок и выхода крыски!)
-	Game.state.intro_done = true
-	main.hud._close_modal()
-	var first_rat: Rat = main.rat_nodes()[0] if not main.rat_nodes().is_empty() else null
-	main.play_arrival_cutscene(first_rat)
-	main._cutscene_t = 3.55
-	main.rig.yaw = main.rig.t_yaw
-	main.rig.pitch = main.rig.t_pitch
-	main.rig.dist = main.rig.t_dist
-	main.rig.target = main.rig.t_target
-	await _snap("godot_v2_cutscene.png", 12)
+	# 2. Интерактивное кормление из инвентаря
+	CareActivities.open_feed(main.hud)
+	await _snap("v22_care_feed.png", 12)
 
-	# 4. Завершаем кат-сцену, ставим крыску рядом с миской и делаем общий вид 3D-комнаты спереди!
-	main.skip_arrival_cutscene()
-	main.hud.toast_panel.visible = false
-	main.hud._toast_t = 0.0
-	main.hud._refresh_hint()
-	if first_rat:
-		first_rat.moving = false
-		first_rat.path.clear()
-		first_rat.controlled = "show"
-		first_rat.position = Vector3(1.1, 0.0, 1.1)
-		first_rat.yaw = -0.65
-		first_rat.model.hold("veg")
-		first_rat.model.play_clip("Eat_Nibble", 1.0, true)
-	main.select_rat(null)
-	main.rig.follow = null
-	main.rig.t_target = Vector3(1.1, 3.6, 0.0)
-	main.rig.t_dist = 19.5
-	main.rig.t_yaw = 0.0
-	main.rig.t_pitch = 0.20
-	main.rig.target = main.rig.t_target
-	main.rig.dist = main.rig.t_dist
-	main.rig.yaw = main.rig.t_yaw
-	main.rig.pitch = main.rig.t_pitch
-	await _snap("godot_v2_room_front.png", 16)
+	# 3. Интерактивная поилка
+	CareActivities.open_water(main.hud)
+	await _snap("v22_care_water.png", 12)
 
-	# 5. Орбита камеры влево (настоящая 3D-комната: окно, стеллаж, домик, полки)
-	main.rig.t_yaw = -0.58
-	main.rig.t_pitch = 0.24
-	main.rig.t_dist = 18.2
-	main.rig.yaw = main.rig.t_yaw
-	main.rig.pitch = main.rig.t_pitch
-	main.rig.dist = main.rig.t_dist
-	await _snap("godot_v2_room_left.png", 12)
+	# 4. Интерактивная уборка наполнителя
+	CareActivities.open_clean(main.hud, "litter")
+	await _snap("v22_care_clean.png", 12)
 
-	# 6. Орбита камеры вправо (миска, поилка снаружи стенки, лоток, картина на стене, лампа)
-	main.rig.t_yaw = 0.56
-	main.rig.t_pitch = 0.24
-	main.rig.t_dist = 18.2
-	main.rig.yaw = main.rig.t_yaw
-	main.rig.pitch = main.rig.t_pitch
-	main.rig.dist = main.rig.t_dist
-	await _snap("godot_v2_room_right.png", 12)
+	# 5. Ежедневные задания
+	Game.daily_progress("feed", 1)
+	main.hud.open_quests()
+	await _snap("v22_daily_quests.png", 12)
 
-	# 7. Крупный план предметов внутри клетки (проверяем Z-буфер, миску, поилку, лоток, домик, крыску)
-	main.rig.t_target = Vector3(2.2, 1.1, 0.3)
-	main.rig.t_yaw = 0.35
-	main.rig.t_pitch = 0.34
-	main.rig.t_dist = 9.2
-	main.rig.target = main.rig.t_target
-	main.rig.yaw = main.rig.t_yaw
-	main.rig.pitch = main.rig.t_pitch
-	main.rig.dist = main.rig.t_dist
-	await _snap("godot_v2_cage_closeup.png", 12)
+	# 6. Мини-игра 1: Бег за семечками
+	MiniGames.open_runner(main.hud)
+	await _snap("v22_game_runner.png", 22)
+
+	# 7. Мини-игра 2: Лабиринт
+	MiniGames.open_maze(main.hud, false)
+	await _snap("v22_game_maze.png", 12)
+
+	# 8. Мини-игра 3: Мемори
+	MiniGames.open_memory(main.hud, false)
+	await _snap("v22_game_memory.png", 12)
 
 	get_tree().quit()
