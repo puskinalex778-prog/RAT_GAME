@@ -214,7 +214,11 @@ func _tap(pos: Vector2) -> void:
 		var bp: Vector3 = world.fixed.bottle.global_position + Vector3(0, 2.0, 0)
 		if not rig.cam.is_position_behind(bp) and rig.cam.unproject_position(bp).distance_to(pos) < 88.0:
 			Sfx.play("click")
-			CareActivities.open_water(hud)
+			if bool(Game.setting("interactive_care")):
+				CareActivities.open_water(hud)
+			else:
+				hud.toast(Game.finish_water_pour(false))
+				hud.refresh_soft()
 			return
 	if world.fixed.has("bowl") and is_instance_valid(world.fixed.bowl):
 		var fp: Vector3 = world.fixed.bowl.global_position + Vector3(0, 0.3, 0)
@@ -226,7 +230,14 @@ func _tap(pos: Vector2) -> void:
 		var lp: Vector3 = world.fixed.litter.global_position + Vector3(0, 0.4, 0)
 		if not rig.cam.is_position_behind(lp) and rig.cam.unproject_position(lp).distance_to(pos) < 84.0:
 			Sfx.play("click")
-			CareActivities.open_clean(hud, "tray")
+			if bool(Game.setting("interactive_care")):
+				CareActivities.open_clean(hud, "tray")
+			else:
+				var res := Game.finish_interactive_clean("tray", true)
+				hud.toast(str(res.msg))
+				if bool(res.get("need_shop", false)):
+					hud.open_shop("food")
+				hud.refresh_soft()
 			return
 
 func _try_pet(pos: Vector2, amount: float) -> bool:

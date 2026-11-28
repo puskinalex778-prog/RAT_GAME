@@ -93,8 +93,9 @@ class SeedRunnerCanvas extends Control:
 	func _init(cols: Dictionary) -> void:
 		body_col = cols.body
 		mark_col = cols.mark
-		custom_minimum_size = Vector2(760, 260)
+		custom_minimum_size = Vector2(760, 360)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		focus_mode = Control.FOCUS_ALL
 		_seed_initial_items()
@@ -308,7 +309,7 @@ class SeedRunnerCanvas extends Control:
 			draw_circle(Vector2(float(pp.x), gy - float(pp.y)), 12.0, Color(0.95, 0.80, 0.28, float(pp.life) / 0.55))
 
 static func open_runner(hud: HUD) -> void:
-	var body := hud._open_modal("Бег за семечками 🌻", Vector2(840, 585))
+	var body := hud._open_fullscreen_modal("Бег за семечками 🌻")
 	var top := UI.hb(12)
 	var score_lbl := UI.lbl("Семечки: 0 • Дистанция: 0 м", 20, UI.BROWN, false, true)
 	score_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -386,8 +387,9 @@ class MazeGameCanvas extends Control:
 		mark_col = rat_cols.mark
 		cols = 13 if hard else 11
 		rows = 9 if hard else 7
-		custom_minimum_size = Vector2(540, 310)
+		custom_minimum_size = Vector2(640, 380)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		focus_mode = Control.FOCUS_ALL
 		generate()
@@ -539,17 +541,18 @@ class MazeGameCanvas extends Control:
 		draw_circle(rp + Vector2(0, cw * 0.20), cw * 0.07, Color(0.95, 0.62, 0.66))
 
 static func open_maze(hud: HUD, hard := false) -> void:
-	var body := hud._open_modal("Картонный лабиринт 🧀", Vector2(860, 585))
+	var body := hud._open_fullscreen_modal("Картонный лабиринт 🧀")
 	var hdr := UI.hb(8)
-	var status := UI.lbl("Доведи крыску к миске с угощением! Управление: стрелки, свайп или клик по соседней клетке.", 17, UI.BROWN, true, true)
+	var status := UI.lbl("Доведи крыску к миске с угощением! Управление: стрелки, свайп или клик по соседней клетке.", 18, UI.BROWN, true, true)
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(status)
-	hdr.add_child(UI.btn("Лёгкий", "", func(): open_maze(hud, false), "primary" if not hard else "secondary", 42))
-	hdr.add_child(UI.btn("Средний", "", func(): open_maze(hud, true), "primary" if hard else "secondary", 42))
+	hdr.add_child(UI.btn("Лёгкий", "", func(): open_maze(hud, false), "primary" if not hard else "secondary", 44))
+	hdr.add_child(UI.btn("Средний", "", func(): open_maze(hud, true), "primary" if hard else "secondary", 44))
 	body.add_child(hdr)
 
 	var split := UI.hb(16)
 	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var maze := MazeGameCanvas.new(_rat_colors(), hard)
 	split.add_child(maze)
 
@@ -592,7 +595,7 @@ static func open_maze(hud: HUD, hard := false) -> void:
 static func open_memory(hud: HUD, hard := false) -> void:
 	var pairs := 8 if hard else 6
 	var cols := 4
-	var body := hud._open_modal("Мемори — найди пары 🃏", Vector2(820, 585))
+	var body := hud._open_fullscreen_modal("Мемори — найди пары 🃏")
 
 	var hdr := UI.hb(8)
 	var info := UI.lbl("Найдено пар: 0 / %d • Ходов: 0" % pairs, 20, UI.BROWN, false, true)
@@ -621,8 +624,9 @@ static func open_memory(hud: HUD, hard := false) -> void:
 	var grid := GridContainer.new()
 	grid.columns = cols
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
 	body.add_child(grid)
 
 	var st := {"first": -1, "locked": false, "moves": 0, "matched": 0, "btns": []}
@@ -647,8 +651,9 @@ static func open_memory(hud: HUD, hard := false) -> void:
 	for i in deck.size():
 		var idx: int = i
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(0, 88 if hard else 112)
+		b.custom_minimum_size = Vector2(0, 108 if hard else 142)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.expand_icon = true
 		b.add_theme_font_size_override("font_size", 32)

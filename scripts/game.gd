@@ -60,7 +60,7 @@ func new_state() -> Dictionary:
 		"days_seen": [], "coin_cd": {}, "treat_log": [], "clean_log": [],
 		"album": [],
 		"settings": {"music": 0.6, "sfx": 0.8, "vibration": true, "reduced_motion": false, "quality": 1, "fps60": true,
-			"comfort": true, "breeding": false, "aging": true, "death": false, "lifespan_hours": 720.0, "creative": false, "hints": true, "photo_ui": false},
+			"comfort": true, "breeding": false, "aging": true, "death": false, "lifespan_hours": 720.0, "creative": false, "hints": true, "photo_ui": false, "interactive_care": true},
 		"intro_done": false,
 	}
 	state = s

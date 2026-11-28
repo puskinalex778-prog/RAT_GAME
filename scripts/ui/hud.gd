@@ -173,19 +173,31 @@ func _build_main_hud() -> void:
 	cam_box.add_child(UI.btn("Фото", "icons/camera", func(): enter_photo_mode(true), "secondary", 48))
 	top_bar.add_child(cam_box)
 
-	# Справа: Обустроить, Памятная табличка ♥, Настройки
+	# Справа: Обустроить и Настройки (без памятного сердечка наверху — картина висит на стене комнаты!)
 	top_bar.add_child(UI.btn("Обустроить", "", func(): enter_decor_mode(true), "secondary", 52))
-	top_bar.add_child(UI.btn("♥", "", func(): open_dedication(), "accent", 52))
 	top_bar.add_child(UI.btn("", "icons/settings", func(): open_settings(), "secondary", 52))
 
-	# --- Живые индикаторы потребностей клетки (нажми на любой — откроется интерактивный уход!) ---
+	# --- Живые индикаторы потребностей клетки (нажми на любой — откроется уход!) ---
 	needs_bar = UI.hb(8)
 	needs_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	need_food_btn = UI.btn("Корм 100%", "icons/pellet_food", func(): CareActivities.open_feed(self), "secondary", 40)
 	need_food_btn.add_theme_font_size_override("font_size", 16)
-	need_water_btn = UI.btn("Вода 100%", "icons/water_pitcher", func(): CareActivities.open_water(self), "secondary", 40)
+	need_water_btn = UI.btn("Вода 100%", "icons/water_pitcher", func():
+		if bool(Game.setting("interactive_care")):
+			CareActivities.open_water(self)
+		else:
+			toast(Game.finish_water_pour(false))
+			refresh_soft(), "secondary", 40)
 	need_water_btn.add_theme_font_size_override("font_size", 16)
-	need_clean_btn = UI.btn("Чистота 100%", "icons/sponge", func(): CareActivities.open_clean(self, "litter"), "secondary", 40)
+	need_clean_btn = UI.btn("Чистота 100%", "icons/sponge", func():
+		if bool(Game.setting("interactive_care")):
+			CareActivities.open_clean(self, "litter")
+		else:
+			var res := Game.finish_interactive_clean("litter", true)
+			toast(str(res.msg))
+			if bool(res.get("need_shop", false)):
+				open_shop("food")
+			refresh_soft(), "secondary", 40)
 	need_clean_btn.add_theme_font_size_override("font_size", 16)
 	needs_bar.add_child(need_food_btn)
 	needs_bar.add_child(need_water_btn)
@@ -541,11 +553,56 @@ func _open_modal(title: String, min_size := Vector2(780, 520), closable := true)
 	scroll.add_child(body)
 	return body
 
+func _open_fullscreen_modal(title: String, closable := true) -> VBoxContainer:
+	_close_modal()
+	_modal_open = true
+	if hud_box:
+		hud_box.visible = false
+	modal_backdrop.visible = true
+	modal_host.visible = true
+
+	var wrap := MarginContainer.new()
+	wrap.custom_minimum_size = root.get_viewport_rect().size
+	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	wrap.add_theme_constant_override("margin_left", 14)
+	wrap.add_theme_constant_override("margin_right", 14)
+	wrap.add_theme_constant_override("margin_top", 12)
+	wrap.add_theme_constant_override("margin_bottom", 12)
+	modal_host.add_child(wrap)
+
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", UI.sb(UI.CREAM, 22, UI.SAGE, 2, 10, 16))
+	wrap.add_child(panel)
+
+	var vb := UI.vb(10)
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(vb)
+
+	var hdr := UI.hb(10)
+	var t := UI.lbl(title, 26, UI.BROWN, false, true)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(t)
+	if closable:
+		hdr.add_child(UI.btn("✕ Закрыть", "", func(): _close_modal(), "secondary", 46))
+	vb.add_child(hdr)
+
+	var body := UI.vb(10)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(body)
+	return body
+
 func _close_modal() -> void:
 	_modal_open = false
 	_preview_rat = null
 	_preview_turntable = null
 	_preview_dragging = false
+	if hud_box and main and main.mode == "normal":
+		hud_box.visible = true
 	if modal_backdrop:
 		modal_backdrop.visible = false
 	if modal_host:
@@ -1077,40 +1134,70 @@ func _shop_row(body: VBoxContainer, title: String, desc: String, icon_p: String,
 #  5. Интерактивный уход: кормление из инвентаря, долив поилки и уборка
 # =====================================================================
 func open_care() -> void:
-	var body := _open_modal("Уход за клеткой и питомцами", Vector2(800, 560))
+	var body := _open_modal("Уход за клеткой и питомцами", Vector2(820, 580))
 	var b: Dictionary = Game.state.cage.bowl
 	var w: Dictionary = Game.state.cage.water
 	var bed_have := int(Game.state.food.get("bedding", 0))
+	var icare := bool(Game.setting("interactive_care"))
 
-	body.add_child(UI.lbl("Выбери действие — ухаживай за крысками вручную (также можно нажимать прямо на миску, поилку и лоток в клетке!):", 18, UI.SAGE_D, true, true))
+	# Быстрый переключатель прямо в окне ухода: мини-игры совочком/наливом ИЛИ быстрые кнопки в 1 клик!
+	var mode_card := UI.card(Color(0.95, 0.92, 0.85, 0.92), 10)
+	var mode_row := UI.hb(12)
+	var mode_lbl := UI.lbl(
+		"Режим ухода: Интерактивный (совочек, губка, налив воды)" if icare
+		else "Режим ухода: Быстрые кнопки (наполнение и уборка в 1 нажатие)",
+		17, UI.BROWN, true, true)
+	mode_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_row.add_child(mode_lbl)
+	mode_row.add_child(UI.btn("Вкл. быстрые кнопки" if icare else "Вкл. мини-игры ухода", "", func():
+		Game.set_setting("interactive_care", not icare)
+		open_care(), "secondary", 42))
+	mode_card.add_child(mode_row)
+	body.add_child(mode_card)
 
 	var row1 := UI.hb(12)
 	var feed_btn := UI.btn("Покормить из инвентаря (миска %d%%)" % int(b.pellets), "icons/pellet_food", func():
-		CareActivities.open_feed(self), "primary", 64)
+		CareActivities.open_feed(self), "primary", 60)
 	feed_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var water_btn := UI.btn("Налить воды в поилку (%d%%)" % int(w.level), "icons/water_pitcher", func():
-		CareActivities.open_water(self), "primary", 64)
+	var water_btn := UI.btn(
+		("Налить воды в поилку (%d%%)" % int(w.level)) if icare else ("Наполнить поилку сразу (%d%%)" % int(w.level)),
+		"icons/water_pitcher", func():
+			if icare:
+				CareActivities.open_water(self)
+			else:
+				toast(Game.finish_water_pour(false))
+				open_care(), "primary", 60)
 	water_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row1.add_child(feed_btn)
 	row1.add_child(water_btn)
 	body.add_child(row1)
 
-	body.add_child(UI.lbl("Интерактивная уборка (общая чистота: %d%% • Наполнитель в инвентаре: %d пач.):" % [int(clampf(Game.clean_avg(), 0.0, 100.0)), bed_have], 19, UI.BROWN, true, true))
+	body.add_child(UI.lbl("Уборка (общая чистота: %d%% • Свежий наполнитель в запасе: %d пач.):" % [int(clampf(Game.clean_avg(), 0.0, 100.0)), bed_have], 19, UI.BROWN, true, true))
 	for area_k in ["litter", "tray", "bowls", "shelves", "hammock", "leftovers"]:
 		var ak: String = area_k
 		var val := int(clampf(Game.clean_value(ak), 0.0, 100.0))
+		var use_bed := ak in ["litter", "tray"]
 		var card := UI.card(Color(1, 1, 1, 0.80), 10)
 		var cr := UI.hb(12)
 		var vb := UI.vb(4)
 		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var hint_s := " (убрать старый + насыпать свежий)" if ak in ["litter", "tray"] else " (почистить губкой)"
+		var hint_s := (" (совочком убрать + насыпать свежий)" if icare else " (1 клик, -1 пачка наполнителя)") if use_bed else (" (почистить губкой)" if icare else " (1 клик)")
 		vb.add_child(UI.lbl("%s — %d%%%s" % [Game.CLEAN_AREAS[ak], val, hint_s], 18, UI.BROWN, true, true))
 		var bar := UI.bar(float(val), UI.SAGE, 14, 240)
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vb.add_child(bar)
 		cr.add_child(vb)
-		cr.add_child(UI.btn("Убрать 🧽" if not ak in ["litter", "tray"] else "Поменять", "icons/sponge", func():
-			CareActivities.open_clean(self, ak), "accent" if val < 75 else "secondary", 48))
+		var btn_label := ("Совочком" if use_bed else "Губкой") if icare else ("Наполнить" if use_bed else "Освежить")
+		cr.add_child(UI.btn(btn_label, "icons/sponge", func():
+			if icare:
+				CareActivities.open_clean(self, ak)
+			else:
+				var res := Game.finish_interactive_clean(ak, use_bed)
+				toast(str(res.msg))
+				if bool(res.get("need_shop", false)):
+					open_shop("food")
+				else:
+					open_care(), "accent" if val < 75 else "secondary", 48))
 		card.add_child(cr)
 		body.add_child(card)
 
@@ -1305,6 +1392,7 @@ func open_settings() -> void:
 	_toggle_row(body, "Комфортный режим", "Мягкий режим без стресса: показатели снижаются медленно, питомцы не болеют, смерть отключена.", "comfort")
 
 	body.add_child(UI.lbl("Звук, графика и удобство:", 22, UI.SAGE_D, false, true))
+	_toggle_row(body, "Интерактивный уход (совочек и налив воды)", "Когда включено — убираешь наполнитель совочком и наливаешь воду вручную. Если выключить — можно наполнять и убирать простым нажатием кнопки.", "interactive_care")
 	_toggle_row(body, "60 FPS (плавная картинка)", "Повышенная плавность анимаций на Android.", "fps60")
 	_toggle_row(body, "Вибрация при поглаживании", "Мягкий тактильный отклик на смартфоне.", "vibration")
 	_toggle_row(body, "Стартовые подсказки", "Показывать мягкую строку-подсказку наверху.", "hints")

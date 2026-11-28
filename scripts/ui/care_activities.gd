@@ -156,8 +156,9 @@ class WaterBottleCanvas extends Control:
 	var _sfx_cd := 0.0
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(360, 232)
+		custom_minimum_size = Vector2(540, 320)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_STOP
 
 	func start_pour() -> void:
@@ -217,10 +218,10 @@ class WaterBottleCanvas extends Control:
 		draw_rect(Rect2(0, 0, w, h), Color(0.93, 0.96, 0.97), true)
 		draw_rect(Rect2(4, 4, w - 8, h - 8), Color(0.55, 0.72, 0.78), false, 3.0)
 
-		var bx := cx - 48.0
-		var by := 30.0
-		var bw := 96.0
-		var bh := 142.0
+		var bh := clampf(h - 110.0, 160.0, 320.0)
+		var bw := bh * 0.56
+		var bx := cx - bw * 0.5
+		var by := (h - bh) * 0.44
 		var lvl := clampf(float(Game.state.cage.water.level) / 100.0, 0.0, 1.0)
 
 		# Струя воды сверху, когда игрок льёт воду!
@@ -264,8 +265,8 @@ class WaterBottleCanvas extends Control:
 		draw_circle(Vector2(cx - 28, by + bh + 52), 5.0, Color(0.82, 0.85, 0.88))
 
 static func open_water(hud: HUD) -> void:
-	var body := hud._open_modal("Поилка — налей свежую воду 💧", Vector2(700, 560))
-	var info := UI.lbl("Нажми и удерживай прямо на поилку (или кнопку ниже), чтобы налить свежей воды до зелёной отметки!", 19, UI.BROWN, true, false)
+	var body := hud._open_fullscreen_modal("Поилка — налей свежую воду 💧")
+	var info := UI.lbl("Нажми и удерживай прямо на поилку (или кнопку ниже), чтобы налить свежей воды до зелёной отметки!", 20, UI.BROWN, true, false)
 	body.add_child(info)
 
 	var canvas := WaterBottleCanvas.new()
@@ -275,10 +276,17 @@ static func open_water(hud: HUD) -> void:
 	pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(pct_lbl)
 
-	var pour_btn := UI.btn("💧 Удерживай, чтобы лить воду", "", Callable(), "primary", 62)
+	var bot := UI.hb(12)
+	var pour_btn := UI.btn("💧 Удерживай, чтобы лить воду", "", Callable(), "primary", 64)
+	pour_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pour_btn.button_down.connect(func(): canvas.start_pour())
 	pour_btn.button_up.connect(func(): canvas.stop_pour())
-	body.add_child(pour_btn)
+	bot.add_child(pour_btn)
+	bot.add_child(UI.btn("Наполнить сразу", "", func():
+		var msg := Game.finish_water_pour(false)
+		hud.toast(msg)
+		hud._close_modal(), "secondary", 64))
+	body.add_child(bot)
 
 	# Обновляем процент на экране пока открыто окно
 	var updater := Timer.new()
@@ -311,12 +319,15 @@ class CleanTrayCanvas extends Control:
 	var sparkles: Array = []
 	var pointer_pos := Vector2(-200, -200)
 	var active_drag := false
+	var tool_bob := 0.0
+	var scooped_flash := 0.0
 
 	func _init(p_area := "litter") -> void:
 		area_id = p_area
 		two_stage = p_area in ["litter", "tray"]
-		custom_minimum_size = Vector2(540, 265)
+		custom_minimum_size = Vector2(640, 320)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_STOP
 
 	func _ready() -> void:
@@ -376,6 +387,7 @@ class CleanTrayCanvas extends Control:
 					cleaned_now = true
 					_pop(s.pos, Color(0.95, 0.96, 1.0) if not two_stage else Color(0.75, 0.62, 0.44))
 			if cleaned_now:
+				scooped_flash = 0.35
 				Sfx.play("pop", randf_range(0.95, 1.2))
 				if progress_ratio() >= 0.999:
 					stage_complete.emit(1)
@@ -429,8 +441,9 @@ class CleanTrayCanvas extends Control:
 			_touch_at(ev.position)
 
 	func _process(delta: float) -> void:
-		if sparkles.is_empty():
-			return
+		tool_bob += delta * 3.5
+		if scooped_flash > 0.0:
+			scooped_flash = maxf(0.0, scooped_flash - delta)
 		var alive: Array = []
 		for sp in sparkles:
 			sp.pos += sp.vel * delta
@@ -439,6 +452,51 @@ class CleanTrayCanvas extends Control:
 				alive.append(sp)
 		sparkles = alive
 		queue_redraw()
+
+	func _draw_scoop(pos: Vector2, tilted: bool) -> void:
+		# Рисуем наглядный совочек (деревянная ручка + зелёный совок с прорезями!)
+		var ang := -0.45 if tilted else -0.25
+		draw_set_transform(pos, ang, Vector2.ONE)
+		# Тень под совком
+		draw_circle(Vector2(6, 10), 28.0, Color(0.18, 0.13, 0.08, 0.20))
+		# Деревянная ручка
+		draw_rect(Rect2(14, -9, 54, 18), Color(0.72, 0.50, 0.28), true)
+		draw_rect(Rect2(14, -9, 54, 18), Color(0.46, 0.30, 0.16), false, 2.5)
+		draw_circle(Vector2(68, 0), 9.0, Color(0.72, 0.50, 0.28))
+		# Лопатка-совок
+		var poly := PackedVector2Array([
+			Vector2(-38, -24), Vector2(18, -18), Vector2(18, 18), Vector2(-38, 24), Vector2(-46, 0)
+		])
+		draw_colored_polygon(poly, Color(0.32, 0.56, 0.43))
+		draw_polyline(poly + PackedVector2Array([poly[0]]), Color(0.20, 0.38, 0.28), 3.0)
+		# Прорези-решётка совочка
+		for sy in [-11.0, 0.0, 11.0]:
+			draw_line(Vector2(-30, sy), Vector2(6, sy), Color(0.86, 0.92, 0.88), 3.0)
+		# Комочки внутри совочка в момент уборки!
+		if scooped_flash > 0.0:
+			draw_circle(Vector2(-16, -4), 8.0, Color(0.48, 0.38, 0.26))
+			draw_circle(Vector2(-4, 6), 6.5, Color(0.56, 0.46, 0.32))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	func _draw_bag(pos: Vector2) -> void:
+		# Пакет со свежим золотистым наполнителем
+		draw_set_transform(pos, -0.55, Vector2.ONE)
+		draw_rect(Rect2(-26, -34, 52, 64), Color(0.84, 0.70, 0.46), true)
+		draw_rect(Rect2(-26, -34, 52, 64), Color(0.56, 0.42, 0.24), false, 3.0)
+		draw_rect(Rect2(-22, -10, 44, 18), Color(0.32, 0.54, 0.40), true)
+		# Сыплющиеся золотистые опилки
+		for i in 5:
+			draw_circle(Vector2(-34 - i * 4, 24 + (i % 3) * 7), 4.5, Color(0.92, 0.80, 0.52))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	func _draw_sponge(pos: Vector2) -> void:
+		draw_set_transform(pos, -0.18, Vector2.ONE)
+		draw_rect(Rect2(-32, -20, 64, 40), Color(0.96, 0.82, 0.28), true)
+		draw_rect(Rect2(-32, -20, 64, 11), Color(0.28, 0.58, 0.46), true)
+		draw_rect(Rect2(-32, -20, 64, 40), Color(0.62, 0.48, 0.16), false, 2.5)
+		draw_circle(Vector2(-14, 6), 5.0, Color(0.95, 0.98, 1.0, 0.85))
+		draw_circle(Vector2(18, -14), 6.5, Color(0.95, 0.98, 1.0, 0.85))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	func _draw() -> void:
 		var w := size.x
@@ -455,12 +513,10 @@ class CleanTrayCanvas extends Control:
 				var p: Vector2 = s.pos
 				var r := float(s.r)
 				if two_stage:
-					# Старые грязные комочки наполнителя
 					draw_circle(p, r, Color(0.48, 0.38, 0.26, 0.90))
 					draw_circle(p + Vector2(-7, -5), r * 0.55, Color(0.38, 0.29, 0.20, 0.90))
 					draw_circle(p + Vector2(8, 5), r * 0.48, Color(0.56, 0.46, 0.32, 0.85))
 				else:
-					# Пятна/крошки на полке/миске
 					draw_circle(p, r * 0.85, Color(0.52, 0.42, 0.30, 0.72))
 					draw_circle(p + Vector2(6, -4), r * 0.42, Color(0.62, 0.52, 0.38, 0.75))
 		elif stage == 2:
@@ -468,49 +524,61 @@ class CleanTrayCanvas extends Control:
 				var rc: Rect2 = fc.rect
 				if bool(fc.filled):
 					draw_rect(rc.grow(-2.0), Color(0.82, 0.69, 0.46), true)
-					draw_circle(rc.get_center() + Vector2(-14, -8), 7.0, Color(0.89, 0.78, 0.56))
-					draw_circle(rc.get_center() + Vector2(12, 10), 6.0, Color(0.76, 0.62, 0.40))
+					draw_circle(rc.get_center() + Vector2(-18, -10), 8.0, Color(0.89, 0.78, 0.56))
+					draw_circle(rc.get_center() + Vector2(16, 12), 7.0, Color(0.76, 0.62, 0.40))
 				else:
-					draw_rect(rc.grow(-4.0), Color(0.75, 0.72, 0.66, 0.35), false, 2.0)
+					draw_rect(rc.grow(-4.0), Color(0.75, 0.72, 0.66, 0.40), false, 2.5)
 
 		for sp in sparkles:
-			draw_circle(sp.pos, 6.0 * (float(sp.life) / 0.45), sp.col)
+			draw_circle(sp.pos, 7.0 * (float(sp.life) / 0.45), sp.col)
 
-		if active_drag and pointer_pos.x > 0:
-			var tool_col := Color(0.32, 0.58, 0.42, 0.55) if stage == 1 else Color(0.92, 0.74, 0.32, 0.65)
-			draw_circle(pointer_pos, 26.0, tool_col)
-			draw_arc(pointer_pos, 26.0, 0.0, TAU, 24, Color.WHITE, 2.5)
+		# Инструмент (совочек / пакет / губка) ВСЕГДА виден и следует за пальцем/мышкой!
+		var tpos := pointer_pos if (pointer_pos.x > 0.0 and pointer_pos.y > 0.0) else Vector2(w - 115.0, h - 74.0 + sin(tool_bob) * 6.0)
+		if two_stage and stage == 1:
+			_draw_scoop(tpos, active_drag)
+		elif two_stage and stage == 2:
+			_draw_bag(tpos)
+		else:
+			_draw_sponge(tpos)
 
 static func open_clean(hud: HUD, area: String) -> void:
 	var title: String = Game.CLEAN_AREAS.get(area, "Уборка")
 	var two_stage := area in ["litter", "tray"]
-	var body := hud._open_modal("Интерактивная уборка: " + title, Vector2(760, 540))
+	var body := hud._open_fullscreen_modal("Уборка: " + title)
 
 	var step_lbl := UI.lbl(
-		"Шаг 1 из 2: Води пальцем (или нажимай) по грязным комочкам, чтобы убрать старый наполнитель!" if two_stage
-		else "Води пальцем (или нажимай) по пятнам и крошкам, чтобы навести чистоту губкой!",
-		19, UI.BROWN, true, true)
+		"Шаг 1 из 2: Веди совочек пальцем (или нажимай) по грязным комочкам, чтобы выгрести старый наполнитель!" if two_stage
+		else "Веди губку пальцем (или нажимай) по пятнам и крошкам, чтобы навести чистоту!",
+		20, UI.BROWN, true, true)
 	body.add_child(step_lbl)
 
-	var bar := UI.bar(0.0, UI.SAGE, 20, 420)
+	var bar := UI.bar(0.0, UI.SAGE, 22, 420)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(bar)
 
 	var canvas := CleanTrayCanvas.new(area)
 	body.add_child(canvas)
 
-	var action_row := UI.hb(10)
-	var pour_btn := UI.btn("Насыпать свежий наполнитель", "icons/sponge", func(): canvas.pour_next_batch(), "primary", 54)
+	var action_row := UI.hb(12)
+	var pour_btn := UI.btn("Насыпать свежий наполнитель", "icons/sponge", func(): canvas.pour_next_batch(), "primary", 58)
 	pour_btn.visible = false
 	pour_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var shop_btn := UI.btn("Купить наполнитель в магазине →", "icons/shop", func(): hud.open_shop("food"), "accent", 54)
+	var shop_btn := UI.btn("Купить наполнитель в магазине →", "icons/shop", func(): hud.open_shop("food"), "accent", 58)
 	shop_btn.visible = false
 	shop_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var done_btn := UI.btn("Отлично! Вернуться", "", func(): hud._close_modal(), "primary", 54)
+	var quick_btn := UI.btn("Завершить сразу", "", func():
+		var res := Game.finish_interactive_clean(area, two_stage)
+		hud.toast(str(res.msg))
+		if bool(res.get("need_shop", false)):
+			hud.open_shop("food")
+		else:
+			hud._close_modal(), "secondary", 58)
+	var done_btn := UI.btn("Отлично! Вернуться в комнату", "", func(): hud._close_modal(), "primary", 58)
 	done_btn.visible = false
 	done_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	action_row.add_child(pour_btn)
 	action_row.add_child(shop_btn)
+	action_row.add_child(quick_btn)
 	action_row.add_child(done_btn)
 	body.add_child(action_row)
 
@@ -534,6 +602,7 @@ static func open_clean(hud: HUD, area: String) -> void:
 				pour_btn.visible = true
 		else:
 			pour_btn.visible = false
+			quick_btn.visible = false
 			var res := Game.finish_interactive_clean(area, two_stage)
 			step_lbl.text = "✓ " + str(res.msg)
 			bar.value = 100.0
