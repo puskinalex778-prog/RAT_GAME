@@ -221,6 +221,7 @@ const DAILY_POOL := [
 	{"id": "d_runner", "cat": "game", "kind": "runner", "name": "Сыграй в «Бег за семечками»", "need": 1, "reward": 25},
 	{"id": "d_maze", "cat": "game", "kind": "maze", "name": "Пройди мини-игру «Лабиринт»", "need": 1, "reward": 25},
 	{"id": "d_memory", "cat": "game", "kind": "memory", "name": "Найди все пары в «Мемори»", "need": 1, "reward": 25},
+	{"id": "d_pigeon", "cat": "game", "kind": "pigeon", "name": "Сыграй в «Танцы с голубем»", "need": 1, "reward": 28},
 ]
 
 const MAX_PETS_BASE := 6

@@ -138,16 +138,29 @@ func _run() -> void:
 	await process_frame
 	mg_cls.open_memory(hud, false)
 	await process_frame
+	mg_cls.open_pigeon_game(hud)
+	await process_frame
 	hud.call("_close_modal")
 	main.call("play_arrival_cutscene", rat)
 	await process_frame
 	main.call("skip_arrival_cutscene")
 	await process_frame
 
+	# Проверка новых 3D-моделей: голубь-гость, овощи, семечки и мини-игра с голубем
+	_req(w.get("pigeon") != null, "World.pigeon (PigeonVisitor) missing")
+	w.get("pigeon").call("setup_visit", 9.4, 0)
+	_req(w.get("pigeon").call("trigger_happy_dance") != "", "PigeonVisitor trigger_happy_dance failed")
+	for glb_p in ["res://assets/models/dancing_pigeon.glb", "res://assets/models/sunflower_seed.glb", "res://assets/models/veg_carrot.glb", "res://assets/models/veg_cucumber.glb"]:
+		_req(ResourceLoader.exists(glb_p), "Missing 3D model: " + glb_p)
+	var pg_res: Dictionary = Game.call("finish_minigame", "pigeon", 14, 24)
+	_req(int(pg_res.best) >= 14, "pigeon minigame score not saved")
+
 	# Проверка ежедневных заданий, интерактивного ухода и мини-игр
 	Game.call("ensure_daily_quests")
 	var daily_d: Dictionary = Game.state.daily
 	_req(daily_d.quests.size() == 3, "Expected 3 daily quests, got %d" % daily_d.quests.size())
+	Game.state.food["seeds"] = maxi(3, int(Game.state.food.get("seeds", 0)))
+	Game.state.food["bedding"] = maxi(3, int(Game.state.food.get("bedding", 0)))
 	var feed_res: Dictionary = Game.call("give_food_to_bowl", "seeds")
 	_req(bool(feed_res.ok), "give_food_to_bowl('seeds') failed")
 	var clean_res: Dictionary = Game.call("finish_interactive_clean", "litter", true)

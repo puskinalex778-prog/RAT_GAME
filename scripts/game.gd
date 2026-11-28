@@ -43,7 +43,7 @@ func new_state() -> Dictionary:
 		"rats": [], "next_id": 1, "memorials": [],
 		"cage": {
 			"level": 1,
-			"bowl": {"pellets": 25.0, "veg": 1, "fruit": 0, "veg_time": now()},
+			"bowl": {"pellets": 45.0, "veg": 1, "fruit": 0, "seeds": 1, "veg_time": now()},
 			"water": {"level": 60.0, "fresh": 55.0},
 			"clean": {"litter": 85.0, "tray": 80.0, "bowls": 70.0, "shelves": 90.0, "hammock": 85.0, "pen": 100.0},
 			"leftovers": 0,
@@ -55,7 +55,8 @@ func new_state() -> Dictionary:
 		"theme": "scandi", "owned_themes": ["scandi"], "playpen": false, "pen_safe": false,
 		"quests": {}, "ach": {}, "flags": {},
 		"daily": {"date": "", "streak": 0, "claimed_bonus": false, "quests": []},
-		"minigames": {"runner": {"best": 0, "plays": 0}, "maze": {"best": 0, "plays": 0}, "memory": {"best": 0, "plays": 0}},
+		"pigeon_visit": {"date": "", "visits_today": 0, "max_today": 2, "active_until": 0.0, "next_at": 0.0, "mode": 0, "fed": false},
+		"minigames": {"runner": {"best": 0, "plays": 0}, "maze": {"best": 0, "plays": 0}, "memory": {"best": 0, "plays": 0}, "pigeon": {"best": 0, "plays": 0}},
 		"counters": {"pets": 0, "photos": 0, "tricks": 0, "cleans": 0, "days": 0, "best_bond": 0, "max_trust": 0, "games": 0},
 		"days_seen": [], "coin_cd": {}, "treat_log": [], "clean_log": [],
 		"album": [],
@@ -251,6 +252,7 @@ func give_food_to_bowl(food_id: String) -> Dictionary:
 		"seeds":
 			state.food.seeds = have - 1
 			b.pellets = minf(100.0, float(b.pellets) + 25.0)
+			b["seeds"] = mini(3, int(b.get("seeds", 0)) + 1)
 			for r in live_rats():
 				r.satiety = minf(100.0, float(r.satiety) + 10.0)
 				r.variety = minf(100.0, float(r.variety) + 15.0)
@@ -1038,6 +1040,50 @@ func finish_minigame(game_id: String, score: int, coins_earned: int) -> Dictiona
 	save_game()
 	changed.emit()
 	return {"is_record": is_record, "best": int(rec.best), "coins": coins_earned}
+
+# =====================================================================
+#  Визиты голубя-гостя в комнату (1–2 раза в день с разными анимациями!)
+# =====================================================================
+func check_pigeon_visit() -> Dictionary:
+	if state.is_empty():
+		return {"active": false, "mode": 0}
+	if not state.has("pigeon_visit") or typeof(state.pigeon_visit) != TYPE_DICTIONARY:
+		state.pigeon_visit = {"date": "", "visits_today": 0, "max_today": 2, "active_until": 0.0, "next_at": 0.0, "mode": 0, "fed": false}
+	var pv: Dictionary = state.pigeon_visit
+	var today := today_str()
+	var t := now()
+	if str(pv.get("date", "")) != today:
+		pv.date = today
+		pv.visits_today = 0
+		pv.max_today = 1 if (hash("pigeon_cnt_" + today) % 3 == 0) else 2
+		pv.active_until = 0.0
+		# Первый визит дня прилетает скоро (через 20 сек после входа), чтобы игрок увидел гостя!
+		pv.next_at = t + 20.0
+		pv.mode = absi(hash("pigeon_mode_" + today)) % 4
+		pv.fed = false
+	if float(pv.active_until) > t:
+		return {"active": true, "mode": int(pv.mode), "fed": bool(pv.fed)}
+	if int(pv.visits_today) < int(pv.max_today) and t >= float(pv.next_at):
+		pv.visits_today = int(pv.visits_today) + 1
+		pv.active_until = t + 240.0 # Гостит 4 минуты
+		pv.next_at = t + rng.randf_range(5.0 * 3600.0, 7.5 * 3600.0) # Второй визит через 5–7.5 часов
+		pv.mode = (int(pv.mode) + rng.randi_range(1, 3)) % 4
+		pv.fed = false
+		toast.emit("В комнату заглянул весёлый голубь-гость! Нажми на него, чтобы угостить семечкой 🐦")
+		Sfx.play("sparkle")
+		return {"active": true, "mode": int(pv.mode), "fed": false}
+	return {"active": false, "mode": int(pv.mode)}
+
+func reward_pigeon_visit() -> bool:
+	if not state.has("pigeon_visit"):
+		return false
+	var pv: Dictionary = state.pigeon_visit
+	if bool(pv.get("fed", false)):
+		return false
+	pv.fed = true
+	add_coins(10)
+	save_game()
+	return true
 
 # =====================================================================
 #  Сохранение

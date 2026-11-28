@@ -1525,3 +1525,72 @@ func decor_item_menu(sid: String) -> void:
 		_rebuild_decor_tray()
 		_close_modal(), "accent", 54))
 	body.add_child(row)
+
+class _PlaqueAnimOverlay extends Control:
+	var _atlas: AtlasTexture
+	var _t := 0.0
+	const DUR := 4.0
+
+	func _init(sheet: Texture2D) -> void:
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		var bg := ColorRect.new()
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg.color = Color(0.10, 0.08, 0.06, 0.42)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(bg)
+
+		var cc := CenterContainer.new()
+		cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(cc)
+
+		var frame := PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.96, 0.94, 0.89)
+		sb.border_color = Color(0.46, 0.33, 0.20)
+		sb.set_border_width_all(12)
+		sb.set_corner_radius_all(20)
+		sb.shadow_color = Color(0, 0, 0, 0.35)
+		sb.shadow_size = 24
+		sb.content_margin_left = 8; sb.content_margin_right = 8
+		sb.content_margin_top = 8; sb.content_margin_bottom = 8
+		frame.add_theme_stylebox_override("panel", sb)
+		cc.add_child(frame)
+
+		_atlas = AtlasTexture.new()
+		_atlas.atlas = sheet
+		_atlas.region = Rect2(0, 0, 320, 192)
+		var tr := TextureRect.new()
+		tr.texture = _atlas
+		tr.custom_minimum_size = Vector2(640, 384)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		frame.add_child(tr)
+		modulate.a = 0.0
+
+	func _gui_input(ev: InputEvent) -> void:
+		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
+			queue_free()
+
+	func _process(delta: float) -> void:
+		_t += minf(delta, 0.05)
+		if _t >= DUR:
+			queue_free()
+			return
+		var fi := clampi(int(floor(_t / DUR * 64.0)), 0, 63)
+		_atlas.region = Rect2((fi % 8) * 320, (fi / 8) * 192, 320, 192)
+		if _t < 0.22:
+			modulate.a = clampf(_t / 0.22, 0.0, 1.0)
+		elif _t > DUR - 0.30:
+			modulate.a = clampf((DUR - _t) / 0.30, 0.0, 1.0)
+		else:
+			modulate.a = 1.0
+
+func show_plaque_anim(which: int) -> void:
+	var path := "res://assets/ui/plaque_anim_a.webp" if which % 2 == 0 else "res://assets/ui/plaque_anim_b.webp"
+	var sheet := load(path) as Texture2D
+	if sheet == null:
+		return
+	var ov := _PlaqueAnimOverlay.new(sheet)
+	root.add_child(ov)

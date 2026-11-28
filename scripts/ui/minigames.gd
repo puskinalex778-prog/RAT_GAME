@@ -21,21 +21,21 @@ static func _rat_colors() -> Dictionary:
 #  ХАБ МИНИ-ИГР
 # =====================================================================
 static func open_hub(hud: HUD) -> void:
-	var body := hud._open_modal("Мини-игры с крысками 🎮", Vector2(820, 560))
-	body.add_child(UI.lbl("Играй вместе с питомцами — зарабатывай монеты, повышай радость крысок и выполняй ежедневные задания!", 19, UI.SAGE_D, true, true))
+	var body := hud._open_modal("Мини-игры с крысками 🎮", Vector2(960, 590))
+	body.add_child(UI.lbl("Играй вместе с питомцами — зарабатывай монеты, повышай радость и выполняй ежедневные задания!", 18, UI.SAGE_D, true, true))
 
 	var games := [
 		{
 			"id": "runner",
 			"title": "1. Бег за семечками",
-			"desc": "Крыска бежит по уютной дорожке, собирает золотые семечки и перепрыгивает препятствия (поддерживается двойной прыжок!).",
+			"desc": "Крыска бежит по дорожке, собирает семечки и перепрыгивает препятствия (двойной прыжок!).",
 			"icon": "icons/pellet_food",
 			"open": func(): open_runner(hud),
 		},
 		{
 			"id": "maze",
 			"title": "2. Картонный лабиринт",
-			"desc": "Помоги крыске найти путь по лабиринту к заветной миске с угощением, собирая по дороге вкусные семечки.",
+			"desc": "Найди путь по лабиринту к миске с угощением, собирая по дороге вкусные семечки.",
 			"icon": "icons/training_target",
 			"open": func(): open_maze(hud, false),
 		},
@@ -46,23 +46,49 @@ static func open_hub(hud: HUD) -> void:
 			"icon": "icons/quests",
 			"open": func(): open_memory(hud, false),
 		},
+		{
+			"id": "pigeon",
+			"title": "4. Танцы с голубем (3D) 🐦",
+			"desc": "Управляй весёлым 3D-голубем! Лови падающие 3D-семечки и морковки, уклоняйся от камешков!",
+			"icon": "icons/fruit_treat",
+			"open": func(): open_pigeon_game(hud),
+		},
 	]
 
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(grid)
+
 	for g in games:
-		var card := UI.card(Color(1, 1, 1, 0.84), 14)
-		var row := UI.hb(14)
-		row.add_child(UI.icon(g.icon, 66))
-		var vb := UI.vb(4)
+		var card := UI.card(Color(1, 1, 1, 0.86), 14)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var vb := UI.vb(8)
 		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var top := UI.hb(12)
+		top.add_child(UI.icon(g.icon, 52))
+		var tv := UI.vb(2)
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_child(UI.lbl(str(g.title), 19, UI.BROWN, false, true))
 		var best := Game.minigame_best(g.id)
-		var rec_s := (" • Рекорд: %d" % best) if best > 0 else ""
-		vb.add_child(UI.lbl(str(g.title) + rec_s, 21, UI.BROWN, true, true))
-		vb.add_child(UI.lbl(str(g.desc), 16, UI.BROWN.lightened(0.18)))
-		row.add_child(vb)
+		var rec_s := ("Рекорд: %d" % best) if best > 0 else "Сыграй первый раз!"
+		tv.add_child(UI.lbl(rec_s, 14, UI.SAGE_D, false, true))
+		top.add_child(tv)
+		vb.add_child(top)
+		var desc_lbl := UI.lbl(str(g.desc), 15, UI.BROWN.lightened(0.16))
+		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		vb.add_child(desc_lbl)
 		var fn: Callable = g.open
-		row.add_child(UI.btn("Играть →", "", fn, "primary", 56))
-		card.add_child(row)
-		body.add_child(card)
+		var play_b := UI.btn("Играть →", "", fn, "primary", 46)
+		play_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.add_child(play_b)
+		card.add_child(vb)
+		grid.add_child(card)
 
 # =====================================================================
 #  МИНИ-ИГРА 1: «БЕГ ЗА СЕМЕЧКАМИ» (ENDLESS RUNNER)
@@ -705,3 +731,325 @@ static func open_memory(hud: HUD, hard := false) -> void:
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; bot.add_child(sp)
 	bot.add_child(UI.btn("Перемешать заново", "", func(): open_memory(hud, hard), "accent", 50))
 	body.add_child(bot)
+
+# =====================================================================
+#  МИНИ-ИГРА 4: «ТАНЦЫ С ГОЛУБЕМ» (ПОЛНОЭКРАННАЯ 3D-ИГРА С GLB-МОДЕЛЯМИ!)
+# =====================================================================
+class Pigeon3DStage extends SubViewportContainer:
+	signal game_finished(score: int, caught: int)
+	const LANES := [-2.2, 0.0, 2.2]
+	var vp: SubViewport
+	var pigeon_holder: Node3D
+	var pigeon_ap: AnimationPlayer
+	var drops_root: Node3D
+	var running := true
+	var lane := 1
+	var target_x := 0.0
+	var score := 0
+	var caught := 0
+	var lives := 3
+	var time_left := 40.0
+	var combo := 0
+	var dance_boost := 0.0
+	var hit_flash := 0.0
+	var spawn_cd := 0.55
+	var drops: Array = []
+
+	func _init() -> void:
+		stretch = true
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
+		custom_minimum_size = Vector2(760, 380)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		focus_mode = Control.FOCUS_ALL
+
+	func _ready() -> void:
+		vp = SubViewport.new()
+		vp.own_world_3d = true
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.size = Vector2i(960, 480)
+		add_child(vp)
+		_build_scene()
+		_spawn_initial_drops()
+
+	func _build_scene() -> void:
+		var we := WorldEnvironment.new()
+		var env := Environment.new()
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0.68, 0.84, 0.94)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(1.0, 0.96, 0.88)
+		env.ambient_light_energy = 0.58
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		env.tonemap_exposure = 0.92
+		we.environment = env
+		vp.add_child(we)
+
+		var sun := DirectionalLight3D.new()
+		sun.rotation = Vector3(-0.72, 0.45, 0)
+		sun.light_energy = 0.72
+		sun.light_color = Color(1.0, 0.96, 0.88)
+		vp.add_child(sun)
+
+		# Солнечный балкончик с 3 уютными дорожками
+		var stage := Node3D.new()
+		vp.add_child(stage)
+		Items3D.box(stage, Vector3(11.0, 0.4, 7.0), Items3D.mat(Color(0.70, 0.54, 0.36), 0.78, "wood"), Vector3(0, -0.2, 0))
+		# Подсветка 3 дорожек
+		for lx in LANES:
+			Items3D.box(stage, Vector3(1.85, 0.04, 4.6), Items3D.mat(Color(0.84, 0.76, 0.62), 0.88), Vector3(lx, 0.02, 0))
+		# Перила балкона и горшочки с зеленью на заднем плане
+		var rail_m := Items3D.mat(Color(0.92, 0.89, 0.82), 0.65)
+		Items3D.box(stage, Vector3(11.0, 0.16, 0.16), rail_m, Vector3(0, 1.55, -2.9))
+		for rx in [-4.5, -2.25, 0.0, 2.25, 4.5]:
+			Items3D.box(stage, Vector3(0.14, 1.6, 0.14), rail_m, Vector3(rx, 0.8, -2.9))
+		for px in [-4.2, 4.2]:
+			Items3D.cyl(stage, 0.42, 0.32, 0.65, Items3D.mat(Color(0.76, 0.47, 0.34), 0.75), Vector3(px, 0.32, -2.1), Vector3.ZERO, 14)
+			Items3D.sph(stage, Vector3(0.55, 0.48, 0.55), Items3D.mat(Color(0.32, 0.56, 0.34), 0.78), Vector3(px, 0.92, -2.1))
+
+		# Живой 3D-голубь (dancing_pigeon.glb)!
+		pigeon_holder = Node3D.new()
+		pigeon_holder.position = Vector3(0.0, 0.0, 0.45)
+		vp.add_child(pigeon_holder)
+		var pg := Items3D._load_glb("res://assets/models/dancing_pigeon.glb")
+		if pg:
+			pg.scale = Vector3.ONE * 1.38
+			pg.position = Vector3(0.0, 0.27, 0.0)
+			pigeon_holder.add_child(pg)
+			var stack: Array = [pg]
+			while not stack.is_empty():
+				var n: Node = stack.pop_back()
+				if n is AnimationPlayer:
+					pigeon_ap = n
+				elif n is MeshInstance3D:
+					n.extra_cull_margin = 8.0
+				for ch in n.get_children():
+					stack.append(ch)
+			if pigeon_ap:
+				for lib_name in pigeon_ap.get_animation_library_list():
+					var orig := pigeon_ap.get_animation_library(lib_name)
+					var dup := orig.duplicate(true) as AnimationLibrary
+					pigeon_ap.remove_animation_library(lib_name)
+					pigeon_ap.add_animation_library(lib_name, dup)
+					for an in dup.get_animation_list():
+						var a := dup.get_animation(an)
+						if a:
+							a.loop_mode = Animation.LOOP_LINEAR
+				var al := pigeon_ap.get_animation_list()
+				if not al.is_empty():
+					pigeon_ap.play(al[0])
+
+		drops_root = Node3D.new()
+		vp.add_child(drops_root)
+
+		var cam := Camera3D.new()
+		cam.fov = 40.0
+		vp.add_child(cam)
+		cam.look_at_from_position(Vector3(0.0, 3.65, 8.6), Vector3(0.0, 1.95, 0.0), Vector3.UP)
+		cam.current = true
+
+	func _spawn_initial_drops() -> void:
+		_spawn_drop(0, "seed", 3.4)
+		_spawn_drop(2, "carrot", 4.6)
+		_spawn_drop(1, "seed", 5.6)
+
+	func _spawn_drop(lane_idx: int, kind: String, y_start := 5.8) -> void:
+		var node := Node3D.new()
+		node.position = Vector3(LANES[lane_idx], y_start, 0.45)
+		if kind == "seed":
+			var m := Items3D._load_glb("res://assets/models/sunflower_seed.glb")
+			if m:
+				m.scale = Vector3.ONE * 0.15
+				node.add_child(m)
+			else:
+				Items3D.sph(node, Vector3(0.25, 0.35, 0.2), Items3D.mat(Color(0.24, 0.22, 0.20)), Vector3.ZERO)
+		elif kind == "carrot":
+			var c := Items3D._load_glb("res://assets/models/veg_carrot.glb")
+			if c:
+				c.scale = Vector3.ONE * 1.45
+				c.rotation = Vector3(0.95, 0.25, 0.35)
+				node.add_child(c)
+			else:
+				Items3D.cyl(node, 0.14, 0.24, 0.65, Items3D.mat(Color(0.94, 0.50, 0.14)), Vector3.ZERO)
+		else:
+			# Камешек (нужно уклониться!)
+			Items3D.sph(node, Vector3(0.36, 0.28, 0.34), Items3D.mat(Color(0.42, 0.42, 0.45), 0.92), Vector3.ZERO)
+		drops_root.add_child(node)
+		drops.append({"node": node, "lane": lane_idx, "kind": kind, "vy": randf_range(2.2, 3.1)})
+
+	func set_lane(idx: int) -> void:
+		if not running:
+			return
+		lane = clampi(idx, 0, 2)
+		target_x = LANES[lane]
+		Sfx.play("click", 1.15)
+
+	func step_lane(dir: int) -> void:
+		set_lane(lane + dir)
+
+	func reset_game() -> void:
+		running = true
+		lane = 1
+		target_x = 0.0
+		score = 0
+		caught = 0
+		lives = 3
+		time_left = 40.0
+		combo = 0
+		dance_boost = 0.0
+		hit_flash = 0.0
+		spawn_cd = 0.5
+		for d in drops:
+			if is_instance_valid(d.node):
+				d.node.queue_free()
+		drops.clear()
+		_spawn_initial_drops()
+
+	func _gui_input(ev: InputEvent) -> void:
+		if not running:
+			return
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_pick_lane_from_x(ev.position.x)
+		elif ev is InputEventScreenTouch and ev.pressed:
+			_pick_lane_from_x(ev.position.x)
+		elif ev is InputEventScreenDrag:
+			_pick_lane_from_x(ev.position.x)
+		elif ev is InputEventKey and ev.pressed:
+			if ev.keycode in [KEY_LEFT, KEY_A]: step_lane(-1)
+			elif ev.keycode in [KEY_RIGHT, KEY_D]: step_lane(1)
+
+	func _pick_lane_from_x(px: float) -> void:
+		var u := clampf(px / maxf(1.0, size.x), 0.0, 1.0)
+		set_lane(0 if u < 0.34 else (2 if u > 0.66 else 1))
+
+	func _process(delta: float) -> void:
+		var dt := minf(delta, 0.05)
+		if pigeon_holder:
+			pigeon_holder.position.x = lerpf(pigeon_holder.position.x, target_x, 1.0 - exp(-12.0 * dt))
+			if dance_boost > 0.0:
+				dance_boost = maxf(0.0, dance_boost - dt)
+				pigeon_holder.position.y = absf(sin(dance_boost * 14.0)) * 0.42
+				pigeon_holder.rotation.y = dance_boost * TAU
+				if pigeon_ap:
+					pigeon_ap.speed_scale = 1.75
+			else:
+				pigeon_holder.position.y = lerpf(pigeon_holder.position.y, 0.0, 1.0 - exp(-10.0 * dt))
+				pigeon_holder.rotation.y = lerpf(pigeon_holder.rotation.y, 0.0, 1.0 - exp(-8.0 * dt))
+				if pigeon_ap:
+					pigeon_ap.speed_scale = 1.05
+			if hit_flash > 0.0:
+				hit_flash = maxf(0.0, hit_flash - dt)
+				pigeon_holder.rotation.z = sin(hit_flash * 26.0) * 0.32
+			else:
+				pigeon_holder.rotation.z = 0.0
+
+		if not running:
+			return
+		time_left = maxf(0.0, time_left - dt)
+		if time_left <= 0.0:
+			running = false
+			game_finished.emit(score, caught)
+			return
+
+		spawn_cd -= dt
+		if spawn_cd <= 0.0:
+			spawn_cd = randf_range(0.62, 1.05)
+			var roll := randf()
+			var kind := "pebble" if roll < 0.22 else ("carrot" if roll < 0.42 else "seed")
+			_spawn_drop(randi() % 3, kind)
+
+		var alive: Array = []
+		for d in drops:
+			var n: Node3D = d.node
+			if not is_instance_valid(n):
+				continue
+			n.position.y -= float(d.vy) * dt
+			n.rotation.y += 2.6 * dt
+			var hit_pigeon := n.position.y <= 1.35 and n.position.y >= 0.15 and absf(n.position.x - pigeon_holder.position.x) < 0.95
+			if hit_pigeon:
+				if str(d.kind) == "pebble":
+					lives -= 1
+					combo = 0
+					hit_flash = 0.85
+					Sfx.play("squeak", 0.75)
+					n.queue_free()
+					if lives <= 0:
+						running = false
+						game_finished.emit(score, caught)
+						return
+				else:
+					var pts := 3 if str(d.kind) == "carrot" else 1
+					combo += 1
+					score += pts + (1 if combo >= 5 else 0)
+					caught += 1
+					dance_boost = 0.65
+					Sfx.play("coin" if pts >= 3 else "pop", 1.15 + minf(0.35, combo * 0.04))
+					n.queue_free()
+			elif n.position.y < -0.5:
+				n.queue_free()
+			else:
+				alive.append(d)
+		drops = alive
+
+static func open_pigeon_game(hud: HUD) -> void:
+	var body := hud._open_fullscreen_modal("Танцы с голубем 🐦")
+	var top := UI.hb(14)
+	var score_lbl := UI.lbl("Очки: 0 • Поймано: 0 • Время: 40 с", 20, UI.BROWN, false, true)
+	score_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var lives_lbl := UI.lbl("♥ ♥ ♥", 22, UI.RED, false, true)
+	top.add_child(score_lbl)
+	top.add_child(lives_lbl)
+	body.add_child(top)
+
+	var stage := Pigeon3DStage.new()
+	body.add_child(stage)
+
+	var hint := UI.lbl("Лови 3D-семечки (+1) и морковки (+3) — уклоняйся от камешков! Нажимай на дорожки или кнопки ниже.", 18, UI.SAGE_D, true, true)
+	body.add_child(hint)
+
+	var bot := UI.hb(10)
+	var back_btn := UI.btn("← К играм", "", func(): open_hub(hud), "secondary", 58)
+	var b_left := UI.btn("◀ Влево", "", func(): stage.set_lane(0), "primary", 58)
+	b_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_mid := UI.btn("● Центр", "", func(): stage.set_lane(1), "primary", 58)
+	b_mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_right := UI.btn("▶ Вправо", "", func(): stage.set_lane(2), "primary", 58)
+	b_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var again_btn := UI.btn("Сыграть ещё!", "", Callable(), "accent", 58)
+	again_btn.visible = false
+	again_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bot.add_child(back_btn)
+	bot.add_child(b_left)
+	bot.add_child(b_mid)
+	bot.add_child(b_right)
+	bot.add_child(again_btn)
+	body.add_child(bot)
+
+	again_btn.pressed.connect(func():
+		again_btn.visible = false
+		b_left.visible = true; b_mid.visible = true; b_right.visible = true
+		hint.text = "Новый раунд! Лови семечки и морковки!"
+		stage.reset_game())
+
+	var timer := Timer.new()
+	timer.wait_time = 0.1
+	timer.autostart = true
+	timer.timeout.connect(func():
+		if is_instance_valid(score_lbl) and is_instance_valid(stage):
+			var c_str := (" • Серия ×%d!" % stage.combo) if stage.combo >= 3 else ""
+			score_lbl.text = "Очки: %d • Поймано: %d • Время: %d с%s" % [stage.score, stage.caught, int(ceil(stage.time_left)), c_str]
+			var hs := ""
+			for i in stage.lives:
+				hs += "♥ "
+			lives_lbl.text = hs.strip_edges() if hs != "" else "—")
+	body.add_child(timer)
+
+	stage.game_finished.connect(func(sc: int, ct: int):
+		var coins := clampi(12 + sc * 2, 12, 60)
+		var res := Game.finish_minigame("pigeon", sc, coins)
+		var rec_t := " 🏆 НОВЫЙ РЕКОРД!" if bool(res.is_record) else ""
+		hint.text = "🎉 Голубь станцевал на бис! Очки: %d (поймано %d) • Награда: +%d монет!%s" % [sc, ct, coins, rec_t]
+		hud.toast("Танцы с голубем: +%d монет!" % coins)
+		b_left.visible = false; b_mid.visible = false; b_right.visible = false
+		again_btn.visible = true)

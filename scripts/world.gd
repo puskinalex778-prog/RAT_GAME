@@ -29,6 +29,14 @@ var theme_root: Node3D
 var markers_root: Node3D
 var fixed := {}
 var hand: Node3D
+var pigeon: PigeonVisitor
+var window_pigeon: PigeonVisitor
+var _pigeon_poll := 0.0
+var _pigeon_active := false
+var plaque_face: MeshInstance3D
+var _plaque_static_tex: Texture2D
+var _plaque_anim_active := false
+var _plaque_anim_t := 0.0
 var litter_mat: ShaderMaterial
 var leftovers_root: Node3D
 var env: Environment
@@ -80,6 +88,10 @@ func _build_env() -> void:
 	hand.visible = false
 	hand.scale = Vector3.ONE * 0.9
 	add_child(hand)
+	pigeon = PigeonVisitor.new()
+	add_child(pigeon)
+	window_pigeon = PigeonVisitor.new()
+	add_child(window_pigeon)
 	apply_quality()
 
 func apply_quality() -> void:
@@ -153,17 +165,25 @@ func _build_room() -> void:
 	rug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	room_root.add_child(rug)
 
-	# 2. Стены комнаты (задняя, левая, правая) + плинтусы
-	var bw := Items3D.box(room_root, Vector3(54.0, 26.0, 0.4), wall_mat, Vector3(4.0, 7.2, -6.0))
+	# 2. Стены комнаты (задняя, левая с проёмом окна, правая) + плинтусы
+	var bw := Items3D.box(room_root, Vector3(52.0, 26.0, 0.4), wall_mat, Vector3(5.5, 7.2, -6.0))
 	bw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var lw := Items3D.box(room_root, Vector3(0.4, 26.0, 40.0), wall_mat, Vector3(-19.5, 7.2, 10.0))
-	lw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Левая стена на x = -17.5 с настоящим сквозным проёмом окна (z ∈ [-2.6, 5.0], y ∈ [1.0, 9.4])
+	var wx := -17.5
+	for seg in [
+		[Vector3(0.4, 26.0, 3.8), Vector3(wx, 7.2, -4.5)],
+		[Vector3(0.4, 26.0, 24.0), Vector3(wx, 7.2, 17.0)],
+		[Vector3(0.4, 7.0, 7.6), Vector3(wx, -2.5, 1.2)],
+		[Vector3(0.4, 10.8, 7.6), Vector3(wx, 14.8, 1.2)],
+	]:
+		var lw_seg := Items3D.box(room_root, seg[0], wall_mat, seg[1])
+		lw_seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var rw := Items3D.box(room_root, Vector3(0.4, 26.0, 40.0), wall_mat, Vector3(28.5, 7.2, 10.0))
 	rw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Плинтусы + декоративный деревянный молдинг-панель на стене для уюта
-	Items3D.box(room_root, Vector3(52.0, 0.85, 0.22), trim_mat, Vector3(4.0, FLOOR_Y + 0.42, -5.72))
-	Items3D.box(room_root, Vector3(52.0, 0.22, 0.14), trim_mat, Vector3(4.0, -0.6, -5.75))
-	Items3D.box(room_root, Vector3(0.22, 0.85, 38.0), trim_mat, Vector3(-19.22, FLOOR_Y + 0.42, 10.0))
+	Items3D.box(room_root, Vector3(50.0, 0.85, 0.22), trim_mat, Vector3(5.5, FLOOR_Y + 0.42, -5.72))
+	Items3D.box(room_root, Vector3(50.0, 0.22, 0.14), trim_mat, Vector3(5.5, -0.6, -5.75))
+	Items3D.box(room_root, Vector3(0.22, 0.85, 36.0), trim_mat, Vector3(wx + 0.28, FLOOR_Y + 0.42, 11.0))
 	Items3D.box(room_root, Vector3(0.22, 0.85, 38.0), trim_mat, Vector3(28.22, FLOOR_Y + 0.42, 10.0))
 
 	# 3. Устойчивый деревянный комод (тумба) под клеткой!
@@ -183,22 +203,46 @@ func _build_room() -> void:
 	# 4. Памятная картина с крысками В РАМКЕ НА СТЕНЕ КОМНАТЫ (справа от клетки)
 	_build_dedication_painting(oak_dark, brass)
 
-	# 5. Солнечное окно со шторами на левой стене
-	var win_sky := StandardMaterial3D.new()
-	win_sky.albedo_color = Color(0.95, 0.96, 0.88)
-	win_sky.emission_enabled = true
-	win_sky.emission = Color(1.0, 0.96, 0.84)
-	win_sky.emission_energy_multiplier = 0.55
-	Items3D.box(room_root, Vector3(0.18, 8.4, 7.6), win_sky, Vector3(-19.22, 5.2, 1.2))
-	# Рама окна
-	Items3D.box(room_root, Vector3(0.32, 0.35, 8.2), trim_mat, Vector3(-19.12, 9.4, 1.2))
-	Items3D.box(room_root, Vector3(0.38, 0.38, 8.6), trim_mat, Vector3(-19.08, 1.0, 1.2))
-	Items3D.box(room_root, Vector3(0.28, 8.4, 0.24), trim_mat, Vector3(-19.12, 5.2, 1.2))
-	Items3D.box(room_root, Vector3(0.28, 0.24, 7.6), trim_mat, Vector3(-19.12, 5.4, 1.2))
+	# 5. Солнечное окно со шторами и видом на улицу (на левой стене x = -17.5)
+	var sky_mat := StandardMaterial3D.new()
+	sky_mat.albedo_color = Color(0.76, 0.89, 0.98)
+	sky_mat.emission_enabled = true
+	sky_mat.emission = Color(0.84, 0.93, 1.0)
+	sky_mat.emission_energy_multiplier = 0.65
+	var sky_bg := Items3D.box(room_root, Vector3(0.2, 14.0, 15.0), sky_mat, Vector3(-23.2, 5.4, 1.2))
+	sky_bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Пушистые облака и зелень деревьев за окном
+	var cloud_m := StandardMaterial3D.new()
+	cloud_m.albedo_color = Color(1.0, 0.99, 0.96)
+	cloud_m.emission_enabled = true
+	cloud_m.emission = Color(1.0, 0.99, 0.95)
+	cloud_m.emission_energy_multiplier = 0.45
+	for cl in [Vector3(-22.2, 7.8, -0.8), Vector3(-22.2, 8.2, 0.4), Vector3(-22.2, 7.6, 1.5), Vector3(-22.3, 6.8, 3.6)]:
+		var c_s := Items3D.sph(room_root, Vector3(0.55, 0.9, 1.5), cloud_m, cl)
+		c_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for tr in [Vector3(-21.8, 0.6, -1.8), Vector3(-21.8, 1.1, 0.5), Vector3(-21.8, 0.7, 3.4)]:
+		var t_s := Items3D.sph(room_root, Vector3(1.1, 1.6, 2.2), leaf_mat, tr)
+		t_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Внешний подоконник за стеклом (улица)
+	Items3D.box(room_root, Vector3(2.2, 0.34, 8.4), trim_mat, Vector3(-18.6, 1.0, 1.2))
+	# Прозрачное оконное стекло + деревянная рама и переплёт
+	var glass_m := StandardMaterial3D.new()
+	glass_m.albedo_color = Color(0.88, 0.95, 1.0, 0.14)
+	glass_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_m.roughness = 0.12
+	glass_m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var gpane := Items3D.box(room_root, Vector3(0.05, 8.2, 7.4), glass_m, Vector3(-17.42, 5.2, 1.2))
+	gpane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Items3D.box(room_root, Vector3(0.45, 0.35, 8.2), trim_mat, Vector3(-17.32, 9.4, 1.2))
+	Items3D.box(room_root, Vector3(0.52, 0.38, 8.6), trim_mat, Vector3(-17.28, 1.0, 1.2))
+	Items3D.box(room_root, Vector3(0.42, 8.6, 0.32), trim_mat, Vector3(-17.32, 5.2, -2.65))
+	Items3D.box(room_root, Vector3(0.42, 8.6, 0.32), trim_mat, Vector3(-17.32, 5.2, 5.05))
+	Items3D.box(room_root, Vector3(0.28, 8.4, 0.20), trim_mat, Vector3(-17.32, 5.2, 1.2))
+	Items3D.box(room_root, Vector3(0.28, 0.20, 7.6), trim_mat, Vector3(-17.32, 5.8, 1.2))
 	# Уютные шторы по бокам окна
 	var curtain_mat := Items3D.mat(Color(0.90, 0.85, 0.76), 0.94, "fabric")
-	Items3D.box(room_root, Vector3(0.45, 11.4, 1.4), curtain_mat, Vector3(-18.85, 4.1, -3.1))
-	Items3D.box(room_root, Vector3(0.45, 11.4, 1.4), curtain_mat, Vector3(-18.85, 4.1, 5.5))
+	Items3D.box(room_root, Vector3(0.45, 11.4, 1.4), curtain_mat, Vector3(-16.95, 4.1, -3.1))
+	Items3D.box(room_root, Vector3(0.45, 11.4, 1.4), curtain_mat, Vector3(-16.95, 4.1, 5.5))
 
 	# 6. Открытый книжный стеллаж с книгами, корзинками и растением слева от комода
 	var sx := -11.4
@@ -264,6 +308,8 @@ func _build_dedication_painting(oak_dark: Material, brass: Material) -> void:
 	Items3D.box(p_root, Vector3(pw + 0.12, ph + 0.12, 0.04), Items3D.mat(Color(0.97, 0.94, 0.88), 0.85), Vector3(0, 0, -0.005))
 
 	var tex := load("res://assets/ui/dedication_plaque.png") as Texture2D
+	_plaque_static_tex = tex
+	plaque_face = null
 	if tex:
 		var face := MeshInstance3D.new()
 		var qm := QuadMesh.new()
@@ -276,9 +322,31 @@ func _build_dedication_painting(oak_dark: Material, brass: Material) -> void:
 		face.material_override = fm
 		face.position = Vector3(0, 0, 0.02)
 		p_root.add_child(face)
+		plaque_face = face
 
 	# Латунное крепление сверху рамки
 	Items3D.cyl(p_root, 0.09, 0.09, 0.08, brass, Vector3(0, ph * 0.5 + 0.30, -0.05), Vector3(PI / 2.0, 0, 0), 12)
+
+func play_plaque_anim(which: int) -> bool:
+	if plaque_face == null or not is_instance_valid(plaque_face):
+		return false
+	var path := "res://assets/ui/plaque_anim_a.webp" if which % 2 == 0 else "res://assets/ui/plaque_anim_b.webp"
+	var sheet := load(path) as Texture2D
+	if sheet == null:
+		return false
+	var fm := plaque_face.material_override as StandardMaterial3D
+	if fm == null:
+		return false
+	fm.albedo_texture = sheet
+	fm.uv1_scale = Vector3(1.0 / 8.0, 1.0 / 8.0, 1.0)
+	fm.uv1_offset = Vector3.ZERO
+	_plaque_anim_t = 0.0
+	_plaque_anim_active = true
+	return true
+
+func trigger_window_pigeon() -> void:
+	if window_pigeon:
+		window_pigeon.setup_window_perch(Vector3(-18.45, 1.18, 1.2), PI * 0.5, 1.65, 18.0)
 
 # ---------------------- навигация ----------------------
 func _n(id: String, p: Vector3, area := "cage") -> void:
@@ -653,7 +721,7 @@ func refresh_state_visuals() -> void:
 	if fixed.is_empty():
 		return
 	var c: Dictionary = Game.state.cage
-	Items3D.update_bowl(fixed.bowl, float(c.bowl.pellets), int(c.bowl.veg), int(c.bowl.fruit))
+	Items3D.update_bowl(fixed.bowl, float(c.bowl.pellets), int(c.bowl.veg), int(c.bowl.fruit), int(c.bowl.get("seeds", 0)))
 	Items3D.update_bottle(fixed.bottle, float(c.water.level))
 	if litter_mat:
 		litter_mat.set_shader_parameter("dirt", clampf(1.0 - float(c.clean.litter) / 100.0, 0.0, 1.0) * 0.8)
@@ -744,3 +812,28 @@ func _process(delta: float) -> void:
 		hand.rotation.y = 0.0
 		if not _hand_visible and hand.position.distance_to(tgt) < 0.3:
 			hand.visible = false
+	if _plaque_anim_active and plaque_face and is_instance_valid(plaque_face):
+		_plaque_anim_t += minf(delta, 0.05)
+		var fm := plaque_face.material_override as StandardMaterial3D
+		if fm:
+			if _plaque_anim_t >= 4.0:
+				_plaque_anim_active = false
+				fm.albedo_texture = _plaque_static_tex
+				fm.uv1_scale = Vector3.ONE
+				fm.uv1_offset = Vector3.ZERO
+			else:
+				var fi := clampi(int(floor(_plaque_anim_t / 4.0 * 64.0)), 0, 63)
+				fm.uv1_offset = Vector3(float(fi % 8) / 8.0, float(fi / 8) / 8.0, 0.0)
+	# Проверяем расписание визитов голубя-гостя (1–2 раза в день)
+	if pigeon and bool(Game.state.get("intro_done", false)):
+		_pigeon_poll -= delta
+		if _pigeon_poll <= 0.0:
+			_pigeon_poll = 2.0
+			var pv := Game.check_pigeon_visit()
+			var act := bool(pv.get("active", false))
+			if act and not _pigeon_active:
+				_pigeon_active = true
+				pigeon.setup_visit(H, int(pv.get("mode", 0)))
+			elif not act and _pigeon_active:
+				_pigeon_active = false
+				pigeon.visible = false

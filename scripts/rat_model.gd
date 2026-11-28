@@ -296,26 +296,40 @@ func hold(kind: String, in_mouth := false) -> void:
 	if kind == "":
 		return
 	held = Node3D.new()
-	var m := MeshInstance3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.roughness = 0.72
-	match kind:
-		"pellets":
-			var b := BoxMesh.new(); b.size = Vector3(0.085, 0.06, 0.095); m.mesh = b; mat.albedo_color = Color(0.56, 0.39, 0.24)
-		"veg":
-			var c := CylinderMesh.new(); c.top_radius = 0.032; c.bottom_radius = 0.048; c.height = 0.14; m.mesh = c; m.rotation.z = 1.2; mat.albedo_color = Color(0.95, 0.52, 0.16)
-		"fruit":
-			var s := SphereMesh.new(); s.radius = 0.055; s.height = 0.11; m.mesh = s; mat.albedo_color = Color(0.32, 0.36, 0.78)
-		"treat":
-			var s2 := SphereMesh.new(); s2.radius = 0.048; s2.height = 0.096; m.mesh = s2; mat.albedo_color = Color(0.96, 0.62, 0.22)
-		"paper":
-			var b2 := BoxMesh.new(); b2.size = Vector3(0.28, 0.022, 0.10); m.mesh = b2; mat.albedo_color = Color(0.98, 0.96, 0.91); m.rotation = Vector3(0.25, 0.35, 0.45)
-		"ball":
-			var s3 := SphereMesh.new(); s3.radius = 0.10; s3.height = 0.20; m.mesh = s3; mat.albedo_color = Color(0.89, 0.78, 0.60)
-		_:
-			var b3 := BoxMesh.new(); b3.size = Vector3(0.065, 0.065, 0.065); m.mesh = b3; mat.albedo_color = Color(0.6, 0.45, 0.3)
-	m.material_override = mat
-	held.add_child(m)
+	var custom_glb: Node3D = null
+	if kind == "veg":
+		custom_glb = Items3D._load_glb("res://assets/models/veg_carrot.glb")
+		if custom_glb:
+			custom_glb.scale = Vector3.ONE * 0.48
+			custom_glb.rotation = Vector3(0.2, 0.8, 0.4)
+	elif kind == "seeds":
+		custom_glb = Items3D._load_glb("res://assets/models/sunflower_seed.glb")
+		if custom_glb:
+			custom_glb.scale = Vector3.ONE * 0.042
+			custom_glb.rotation = Vector3(0.5, 0.4, 0.3)
+	if custom_glb:
+		held.add_child(custom_glb)
+	else:
+		var m := MeshInstance3D.new()
+		var mat := StandardMaterial3D.new()
+		mat.roughness = 0.72
+		match kind:
+			"pellets":
+				var b := BoxMesh.new(); b.size = Vector3(0.085, 0.06, 0.095); m.mesh = b; mat.albedo_color = Color(0.56, 0.39, 0.24)
+			"veg":
+				var c := CylinderMesh.new(); c.top_radius = 0.032; c.bottom_radius = 0.048; c.height = 0.14; m.mesh = c; m.rotation.z = 1.2; mat.albedo_color = Color(0.95, 0.52, 0.16)
+			"fruit":
+				var s := SphereMesh.new(); s.radius = 0.055; s.height = 0.11; m.mesh = s; mat.albedo_color = Color(0.32, 0.36, 0.78)
+			"treat":
+				var s2 := SphereMesh.new(); s2.radius = 0.048; s2.height = 0.096; m.mesh = s2; mat.albedo_color = Color(0.96, 0.62, 0.22)
+			"paper":
+				var b2 := BoxMesh.new(); b2.size = Vector3(0.28, 0.022, 0.10); m.mesh = b2; mat.albedo_color = Color(0.98, 0.96, 0.91); m.rotation = Vector3(0.25, 0.35, 0.45)
+			"ball":
+				var s3 := SphereMesh.new(); s3.radius = 0.10; s3.height = 0.20; m.mesh = s3; mat.albedo_color = Color(0.89, 0.78, 0.60)
+			_:
+				var b3 := BoxMesh.new(); b3.size = Vector3(0.065, 0.065, 0.065); m.mesh = b3; mat.albedo_color = Color(0.6, 0.45, 0.3)
+		m.material_override = mat
+		held.add_child(m)
 	var parent_node: Node3D = mouth_anchor if (in_mouth and mouth_anchor) else (hand_anchor if hand_anchor else self)
 	parent_node.add_child(held)
 

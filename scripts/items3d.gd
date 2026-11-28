@@ -6,6 +6,40 @@ extends RefCounted
 static var _mats := {}
 static var _wood: Shader
 static var _fabric: Shader
+static var _glb_cache := {}
+
+static func _load_glb(path: String) -> Node3D:
+	if not _glb_cache.has(path):
+		_glb_cache[path] = load(path) if ResourceLoader.exists(path) else null
+	var ps: PackedScene = _glb_cache[path]
+	if ps == null:
+		return null
+	var inst := ps.instantiate() as Node3D
+	var stack: Array = [inst]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			n.extra_cull_margin = 4.0
+		for c in n.get_children():
+			stack.append(c)
+	return inst
+
+static func _load_glb_centered(path: String) -> Node3D:
+	var inst := _load_glb(path)
+	if inst == null:
+		return null
+	var holder := Node3D.new()
+	holder.add_child(inst)
+	var stack: Array = [inst]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D and n.mesh:
+			var c: Vector3 = n.transform * n.mesh.get_aabb().get_center()
+			inst.position = -c
+			break
+		for ch in n.get_children():
+			stack.append(ch)
+	return holder
 
 static func mat(c: Color, rough := 0.8, kind := "") -> Material:
 	var key := "%s_%s_%s" % [c.to_html(), rough, kind]
@@ -357,13 +391,50 @@ static func bowl() -> Node3D:
 		var rr := sqrt(rng.randf()) * 0.44
 		var b := box(food, Vector3(0.11, 0.085, 0.11), pm if i % 2 == 0 else pm2, Vector3(cos(a) * rr, 0.31 + rng.randf() * 0.11 * (1.0 - rr / 0.5), sin(a) * rr), Vector3(rng.randf() * 3, rng.randf() * 3, 0))
 		b.set_meta("idx", i)
-	# Овощи (морковка, брокколи, огурчик)
+	# Настоящие 3D-овощи (морковь, огурец, горошек, томат из stylized painted GLB — строго по центру миски!)
 	var veg := Node3D.new()
 	veg.name = "veg"
 	root.add_child(veg)
-	cyl(veg, 0.045, 0.075, 0.26, mat(Color(0.92, 0.48, 0.14), 0.65), Vector3(-0.18, 0.40, 0.08), Vector3(0, 0, 1.38), 12)
-	sph(veg, Vector3(0.11, 0.09, 0.11), mat(Color(0.26, 0.52, 0.24), 0.75), Vector3(0.14, 0.40, -0.14))
-	cyl(veg, 0.11, 0.11, 0.05, mat(Color(0.66, 0.82, 0.52), 0.65), Vector3(0.20, 0.39, 0.16), Vector3.ZERO, 14)
+	var carrot := _load_glb_centered("res://assets/models/veg_carrot.glb")
+	if carrot:
+		carrot.position = Vector3(-0.18, 0.42, 0.06)
+		carrot.rotation = Vector3(PI * 0.48, 0.65, 0.0)
+		carrot.scale = Vector3.ONE * 0.92
+		veg.add_child(carrot)
+	var cuc := _load_glb_centered("res://assets/models/veg_cucumber.glb")
+	if cuc:
+		cuc.position = Vector3(0.18, 0.41, -0.06)
+		cuc.rotation = Vector3(PI * 0.49, -0.82, 0.0)
+		cuc.scale = Vector3.ONE * 0.88
+		veg.add_child(cuc)
+	var pea := _load_glb_centered("res://assets/models/veg_pea.glb")
+	if pea:
+		pea.position = Vector3(0.12, 0.42, 0.18)
+		pea.rotation = Vector3(PI * 0.49, 1.15, 0.0)
+		pea.scale = Vector3.ONE * 0.92
+		veg.add_child(pea)
+	var tom := _load_glb_centered("res://assets/models/veg_tomato.glb")
+	if tom:
+		tom.position = Vector3(-0.16, 0.42, -0.17)
+		tom.scale = Vector3.ONE * 0.72
+		veg.add_child(tom)
+	if veg.get_child_count() == 0:
+		cyl(veg, 0.045, 0.075, 0.26, mat(Color(0.92, 0.48, 0.14), 0.65), Vector3(-0.18, 0.40, 0.08), Vector3(0, 0, 1.38), 12)
+	# Настоящие 3D-семечки подсолнуха (sunflower_seed.glb!)
+	var seeds := Node3D.new()
+	seeds.name = "seeds"
+	root.add_child(seeds)
+	var s_offs := [
+		Vector3(-0.04, 0.38, 0.10), Vector3(0.10, 0.39, 0.02), Vector3(-0.16, 0.38, -0.02),
+		Vector3(0.02, 0.40, -0.12), Vector3(0.22, 0.37, 0.10), Vector3(-0.08, 0.39, 0.22),
+	]
+	for si in s_offs.size():
+		var sd := _load_glb("res://assets/models/sunflower_seed.glb")
+		if sd:
+			sd.position = s_offs[si]
+			sd.scale = Vector3.ONE * 0.052
+			sd.rotation = Vector3(PI * 0.44, si * 1.1, 0.22)
+			seeds.add_child(sd)
 	# Фрукты (черника и долька яблока)
 	var fruit := Node3D.new()
 	fruit.name = "fruit"
@@ -373,13 +444,16 @@ static func bowl() -> Node3D:
 	box(fruit, Vector3(0.22, 0.09, 0.10), mat(Color(0.92, 0.86, 0.68), 0.65), Vector3(-0.14, 0.40, 0.22), Vector3(0, 0.4, 0))
 	return root
 
-static func update_bowl(b: Node3D, pellets: float, veg: int, fruit: int) -> void:
+static func update_bowl(b: Node3D, pellets: float, veg: int, fruit: int, seeds := 0) -> void:
 	var food := b.get_node("food")
 	var n := int(ceil(pellets / 100.0 * food.get_child_count()))
 	for c in food.get_children():
 		c.visible = int(c.get_meta("idx")) < n
 	b.get_node("veg").visible = veg > 0
 	b.get_node("fruit").visible = fruit > 0
+	var sn := b.get_node_or_null("seeds")
+	if sn:
+		sn.visible = seeds > 0
 
 ## Поилка снаружи правой стенки (носик с шариком аккуратно входит внутрь клетки по -X)
 static func bottle() -> Node3D:

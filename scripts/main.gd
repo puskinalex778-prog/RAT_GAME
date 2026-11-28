@@ -29,6 +29,12 @@ var _cutscene_box: Node3D = null
 var _cutscene_hand: Node3D = null
 var _cutscene_squeaked := false
 var _cutscene_reared := false
+var _plaque_taps := 0
+var _plaque_tap_t := 0.0
+var _plaque_anim_idx := 0
+var _plaque_playing_t := 0.0
+var _win_taps := 0
+var _win_tap_t := 0.0
 
 func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
@@ -201,14 +207,35 @@ func _tap(pos: Vector2) -> void:
 		else:
 			select_rat(best)
 		return
-	# Клик по памятной картине на стене комнаты
-	var pp := world.plaque_world_pos()
-	if not rig.cam.is_position_behind(pp):
-		var psp := rig.cam.unproject_position(pp)
-		if psp.distance_to(pos) < 110.0:
-			Sfx.play("click")
-			hud.open_dedication()
+	# Клик по голубю-гостю в 3D-комнате — угощаем семечкой и запускаем весёлый танец!
+	if world.pigeon and world.pigeon.visible:
+		var pgp := world.pigeon.focus_pos()
+		if not rig.cam.is_position_behind(pgp) and rig.cam.unproject_position(pgp).distance_to(pos) < 105.0:
+			var msg := world.pigeon.trigger_happy_dance()
+			var bonus := Game.reward_pigeon_visit()
+			Sfx.play("sparkle" if bonus else "pop")
+			hud.toast(msg + (" +10 монет!" if bonus else ""))
+			hud.refresh_soft()
 			return
+	# Клик по картине на стене комнаты
+	var ray_o := rig.cam.project_ray_origin(pos)
+	var ray_d := rig.cam.project_ray_normal(pos)
+	var pp := world.plaque_world_pos()
+	var plaque_hit = Plane(Vector3(0, 0, 1), pp.z).intersects_ray(ray_o, ray_d)
+	var hit_plaque := plaque_hit != null and absf(plaque_hit.x - pp.x) <= 2.5 and absf(plaque_hit.y - pp.y) <= 2.1
+	if not hit_plaque and not rig.cam.is_position_behind(pp) and rig.cam.unproject_position(pp).distance_to(pos) < 95.0:
+		hit_plaque = true
+	if hit_plaque:
+		if _plaque_playing_t <= 0.0:
+			_plaque_taps += 1
+			_plaque_tap_t = 2.4
+			if _plaque_taps >= 3:
+				_plaque_taps = 0
+				_plaque_playing_t = 4.2
+				world.play_plaque_anim(_plaque_anim_idx)
+				hud.show_plaque_anim(_plaque_anim_idx)
+				_plaque_anim_idx = (_plaque_anim_idx + 1) % 2
+		return
 	# Прямое интерактивное нажатие по 3D-поилке, миске и лотку прямо в клетке!
 	if world.fixed.has("bottle") and is_instance_valid(world.fixed.bottle):
 		var bp: Vector3 = world.fixed.bottle.global_position + Vector3(0, 2.0, 0)
@@ -239,6 +266,15 @@ func _tap(pos: Vector2) -> void:
 					hud.open_shop("food")
 				hud.refresh_soft()
 			return
+	# Клик по окну на левой стене комнаты
+	var win_hit = Plane(Vector3(1, 0, 0), -17.4).intersects_ray(ray_o, ray_d)
+	if win_hit != null and absf(win_hit.z - 1.2) <= 4.1 and absf(win_hit.y - 5.2) <= 4.4:
+		_win_taps += 1
+		_win_tap_t = 2.4
+		if _win_taps >= 3:
+			_win_taps = 0
+			world.trigger_window_pigeon()
+		return
 
 func _try_pet(pos: Vector2, amount: float) -> bool:
 	var sp := rig.cam.unproject_position(selected.focus_pos())
@@ -512,6 +548,16 @@ func _finish_arrival_cutscene() -> void:
 		hud.refresh_soft()
 
 func _process(delta: float) -> void:
+	if _plaque_tap_t > 0.0:
+		_plaque_tap_t -= delta
+		if _plaque_tap_t <= 0.0:
+			_plaque_taps = 0
+	if _plaque_playing_t > 0.0:
+		_plaque_playing_t = maxf(0.0, _plaque_playing_t - delta)
+	if _win_tap_t > 0.0:
+		_win_tap_t -= delta
+		if _win_tap_t <= 0.0:
+			_win_taps = 0
 	if not _cutscene_active:
 		return
 	var dt := minf(delta, 0.05)

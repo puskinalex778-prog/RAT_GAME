@@ -29,7 +29,7 @@ func _ready() -> void:
 
 func orbit(dx: float, dy: float) -> void:
 	# Вращаем камеру плавно внутри настоящей 3D-комнаты (не заходя за заднюю стену!)
-	t_yaw = clampf(t_yaw - dx * 0.0055, -0.78, 0.78)
+	t_yaw = clampf(t_yaw - dx * 0.0055, -0.82, 0.95)
 	t_pitch = clampf(t_pitch + dy * 0.004, 0.04, 0.72)
 
 func zoom(f: float) -> void:
