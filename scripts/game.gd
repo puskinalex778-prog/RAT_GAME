@@ -66,7 +66,7 @@ func new_state() -> Dictionary:
 		"days_seen": [], "coin_cd": {}, "treat_log": [], "clean_log": [],
 		"album": [],
 		"settings": {"music": 0.6, "sfx": 0.8, "vibration": true, "reduced_motion": false, "quality": 1, "fps60": true,
-			"comfort": true, "breeding": false, "aging": true, "death": false, "lifespan_hours": 720.0, "creative": false, "hints": true, "photo_ui": false, "interactive_care": true},
+			"comfort": true, "breeding": false, "aging": true, "death": false, "lifespan_hours": 720.0, "creative": false, "hints": true, "photo_ui": false, "interactive_care": true, "day_cycle": "realtime"},
 		"intro_done": false,
 	}
 	state = s
@@ -194,6 +194,31 @@ func apply_settings() -> void:
 
 func comfort_mode() -> bool:
 	return bool(state.settings.comfort)
+
+func current_hour_float() -> float:
+	var mode := str(state.settings.get("day_cycle", "realtime")) if not state.is_empty() else "realtime"
+	match mode:
+		"morning": return 8.0
+		"day": return 13.5
+		"evening": return 19.2
+		"night": return 23.0
+		_:
+			var dt := Time.get_datetime_dict_from_system()
+			return float(dt.get("hour", 12)) + float(dt.get("minute", 0)) / 60.0 + float(dt.get("second", 0)) / 3600.0
+
+func day_phase_name() -> String:
+	var h := current_hour_float()
+	if h >= 6.0 and h < 10.5:
+		return "Утро"
+	if h >= 10.5 and h < 17.5:
+		return "День"
+	if h >= 17.5 and h < 21.0:
+		return "Вечер"
+	return "Ночь"
+
+func is_night_now() -> bool:
+	var h := current_hour_float()
+	return h >= 21.5 or h < 6.0
 
 func vibrate(ms := 30) -> void:
 	if bool(state.settings.vibration) and OS.has_feature("mobile"):

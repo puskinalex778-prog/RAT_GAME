@@ -42,6 +42,13 @@ var leftovers_root: Node3D
 var env: Environment
 var sun: DirectionalLight3D
 var lamp: OmniLight3D
+var sky_mat: StandardMaterial3D
+var clouds_root: Node3D
+var night_sky_root: Node3D
+var shade_mat: StandardMaterial3D
+var fairy_light: OmniLight3D
+var fairy_bulb_mat: StandardMaterial3D
+var _day_poll := 0.0
 var _hand_target := Vector3.ZERO
 var _hand_visible := false
 var _spinners := {}
@@ -101,6 +108,91 @@ func apply_quality() -> void:
 	# используем мягкое сглаживание FXAA!
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q >= 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+	apply_time_of_day()
+
+## Смена дня и ночи в реальном времени (синхронизировано с часами устройства!)
+func apply_time_of_day(hour_override := -1.0) -> void:
+	if env == null or sun == null or lamp == null or Game.state.is_empty():
+		return
+	var h := Game.current_hour_float() if hour_override < 0.0 else fposmod(hour_override, 24.0)
+	var th: Dictionary = Data.THEMES.get(Game.state.theme, Data.THEMES.scandi)
+	var th_amb: Color = th.get("ambient", Color(0.96, 0.89, 0.80))
+
+	# Плавные веса фаз: утро (6..10), день (10..17), закат (17..21), ночь (21..6)
+	var sun_col: Color
+	var sun_en: float
+	var sun_pitch: float
+	var amb_col: Color
+	var amb_en: float
+	var lamp_en: float
+	var sky_col: Color
+	var sky_em: float
+	var is_night := false
+
+	if h >= 6.0 and h < 10.5:
+		var u := (h - 6.0) / 4.5
+		sun_col = Color(1.0, 0.78, 0.58).lerp(Color(1.0, 0.96, 0.88), u)
+		sun_en = lerpf(0.32, 0.54, u)
+		sun_pitch = lerpf(-0.42, -0.78, u)
+		amb_col = Color(0.96, 0.82, 0.74).lerp(th_amb, u)
+		amb_en = lerpf(0.36, 0.44, u)
+		lamp_en = lerpf(0.35, 0.06, u)
+		sky_col = Color(0.96, 0.76, 0.62).lerp(Color(0.76, 0.89, 0.98), u)
+		sky_em = lerpf(0.55, 0.70, u)
+	elif h >= 10.5 and h < 17.5:
+		sun_col = Color(1.0, 0.96, 0.88)
+		sun_en = 0.54
+		sun_pitch = -0.82
+		amb_col = th_amb
+		amb_en = 0.44
+		lamp_en = 0.06
+		sky_col = Color(0.74, 0.88, 0.99)
+		sky_em = 0.72
+	elif h >= 17.5 and h < 21.2:
+		var u := (h - 17.5) / 3.7
+		sun_col = Color(1.0, 0.96, 0.88).lerp(Color(1.0, 0.58, 0.34), minf(1.0, u * 1.2)).lerp(Color(0.46, 0.56, 0.85), maxf(0.0, (u - 0.65) / 0.35))
+		sun_en = lerpf(0.54, 0.22, u)
+		sun_pitch = lerpf(-0.82, -0.35, u)
+		amb_col = th_amb.lerp(Color(0.88, 0.68, 0.58), minf(1.0, u * 1.15)).lerp(Color(0.44, 0.50, 0.72), maxf(0.0, (u - 0.65) / 0.35))
+		amb_en = lerpf(0.44, 0.27, u)
+		lamp_en = lerpf(0.06, 0.88, u)
+		sky_col = Color(0.74, 0.88, 0.99).lerp(Color(0.96, 0.58, 0.38), minf(1.0, u * 1.25)).lerp(Color(0.10, 0.14, 0.30), maxf(0.0, (u - 0.62) / 0.38))
+		sky_em = lerpf(0.70, 0.32, u)
+		is_night = u > 0.78
+	else:
+		# Уютная тёплая ночь: прохладный лунный свет из окна + тёплая настольная лампа и гирлянда!
+		sun_col = Color(0.55, 0.68, 0.96)
+		sun_en = 0.20
+		sun_pitch = -0.52
+		amb_col = Color(0.46, 0.52, 0.72)
+		amb_en = 0.26
+		lamp_en = 0.95
+		sky_col = Color(0.08, 0.12, 0.26)
+		sky_em = 0.28
+		is_night = true
+
+	sun.light_color = sun_col
+	sun.light_energy = sun_en
+	sun.rotation.x = sun_pitch
+	env.ambient_light_color = amb_col
+	env.ambient_light_energy = amb_en
+	env.background_color = Color(0.14, 0.17, 0.26) if is_night else Color(0.68, 0.61, 0.52)
+	lamp.light_energy = lamp_en
+	lamp.light_color = Color(1.0, 0.82, 0.54)
+	if shade_mat:
+		shade_mat.emission_energy_multiplier = 0.12 + lamp_en * 1.45
+	if sky_mat:
+		sky_mat.albedo_color = sky_col
+		sky_mat.emission = sky_col
+		sky_mat.emission_energy_multiplier = sky_em
+	if clouds_root and is_instance_valid(clouds_root):
+		clouds_root.visible = not is_night
+	if night_sky_root and is_instance_valid(night_sky_root):
+		night_sky_root.visible = is_night
+	if fairy_light and is_instance_valid(fairy_light):
+		fairy_light.light_energy = 0.62 if is_night else (0.38 if lamp_en > 0.3 else 0.12)
+	if fairy_bulb_mat:
+		fairy_bulb_mat.emission_energy_multiplier = 2.4 if is_night else 1.45
 
 func set_background_offset(_yaw: float) -> void:
 	# Комната теперь полностью настоящая 3D — параллакс не нужен, камера реально вращается внутри комнаты!
@@ -128,6 +220,7 @@ func rebuild() -> void:
 		_build_pen()
 	_build_items()
 	_apply_theme()
+	apply_time_of_day()
 	refresh_state_visuals()
 
 # ---------------------- настоящая 3D-комната и комод ----------------------
@@ -203,23 +296,49 @@ func _build_room() -> void:
 	# 4. Памятная картина с крысками В РАМКЕ НА СТЕНЕ КОМНАТЫ (справа от клетки)
 	_build_dedication_painting(oak_dark, brass)
 
-	# 5. Солнечное окно со шторами и видом на улицу (на левой стене x = -17.5)
-	var sky_mat := StandardMaterial3D.new()
+	# 5. Солнечное/ночное окно со шторами и видом на улицу (меняется по реальному времени суток!)
+	sky_mat = StandardMaterial3D.new()
 	sky_mat.albedo_color = Color(0.76, 0.89, 0.98)
 	sky_mat.emission_enabled = true
 	sky_mat.emission = Color(0.84, 0.93, 1.0)
 	sky_mat.emission_energy_multiplier = 0.65
 	var sky_bg := Items3D.box(room_root, Vector3(0.2, 14.0, 15.0), sky_mat, Vector3(-23.2, 5.4, 1.2))
 	sky_bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Пушистые облака и зелень деревьев за окном
+	# Дневные облака за окном
+	clouds_root = Node3D.new()
+	room_root.add_child(clouds_root)
 	var cloud_m := StandardMaterial3D.new()
 	cloud_m.albedo_color = Color(1.0, 0.99, 0.96)
 	cloud_m.emission_enabled = true
 	cloud_m.emission = Color(1.0, 0.99, 0.95)
 	cloud_m.emission_energy_multiplier = 0.45
 	for cl in [Vector3(-22.2, 7.8, -0.8), Vector3(-22.2, 8.2, 0.4), Vector3(-22.2, 7.6, 1.5), Vector3(-22.3, 6.8, 3.6)]:
-		var c_s := Items3D.sph(room_root, Vector3(0.55, 0.9, 1.5), cloud_m, cl)
+		var c_s := Items3D.sph(clouds_root, Vector3(0.55, 0.9, 1.5), cloud_m, cl)
 		c_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Ночное небо за окном: сияющая луна и звёзды!
+	night_sky_root = Node3D.new()
+	night_sky_root.visible = false
+	room_root.add_child(night_sky_root)
+	var moon_m := StandardMaterial3D.new()
+	moon_m.albedo_color = Color(1.0, 0.97, 0.82)
+	moon_m.emission_enabled = true
+	moon_m.emission = Color(1.0, 0.95, 0.74)
+	moon_m.emission_energy_multiplier = 1.6
+	var moon := Items3D.sph(night_sky_root, Vector3(0.25, 0.92, 0.92), moon_m, Vector3(-22.5, 7.6, -0.55))
+	moon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var star_m := StandardMaterial3D.new()
+	star_m.albedo_color = Color(0.96, 0.98, 1.0)
+	star_m.emission_enabled = true
+	star_m.emission = Color(0.95, 0.97, 1.0)
+	star_m.emission_energy_multiplier = 1.8
+	for st_p in [
+		Vector3(-22.6, 8.4, -1.6), Vector3(-22.6, 6.8, -1.2), Vector3(-22.6, 8.7, 0.2),
+		Vector3(-22.6, 7.1, 0.6), Vector3(-22.6, 5.6, -0.4), Vector3(-22.6, 6.2, 2.0),
+		Vector3(-22.6, 8.5, 4.1), Vector3(-22.6, 5.8, 3.8), Vector3(-22.6, 4.5, 1.1),
+		Vector3(-22.6, 4.8, -1.8), Vector3(-22.6, 7.5, -2.1), Vector3(-22.6, 6.6, 4.4),
+	]:
+		var st := Items3D.sph(night_sky_root, Vector3(0.08, 0.11, 0.11), star_m, st_p)
+		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for tr in [Vector3(-21.8, 0.6, -1.8), Vector3(-21.8, 1.1, 0.5), Vector3(-21.8, 0.7, 3.4)]:
 		var t_s := Items3D.sph(room_root, Vector3(1.1, 1.6, 2.2), leaf_mat, tr)
 		t_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -278,12 +397,12 @@ func _build_room() -> void:
 	for li in 3:
 		var a := li * TAU / 3.0 + 0.4
 		Items3D.cyl(room_root, 0.14, 0.10, 3.3, oak_dark, Vector3(tx + cos(a) * 1.15, FLOOR_Y + 1.65, tz + sin(a) * 1.15), Vector3.ZERO, 10)
-	# Уютная настольная лампа с тёплым текстильным абажуром
+	# Уютная настольная лампа с тёплым текстильным абажуром (ярко загорается вечером и ночью!)
 	Items3D.cyl(room_root, 0.30, 0.42, 1.1, Items3D.mat(Color(0.46, 0.54, 0.48), 0.48), Vector3(tx - 0.2, FLOOR_Y + 3.95, tz - 0.1), Vector3.ZERO, 16)
-	var shade_mat := StandardMaterial3D.new()
+	shade_mat = StandardMaterial3D.new()
 	shade_mat.albedo_color = Color(0.92, 0.84, 0.70)
 	shade_mat.emission_enabled = true
-	shade_mat.emission = Color(0.95, 0.80, 0.58)
+	shade_mat.emission = Color(0.98, 0.82, 0.54)
 	shade_mat.emission_energy_multiplier = 0.28
 	shade_mat.roughness = 0.88
 	Items3D.cyl(room_root, 0.72, 1.05, 1.25, shade_mat, Vector3(tx - 0.2, FLOOR_Y + 5.0, tz - 0.1), Vector3.ZERO, 20)
@@ -629,18 +748,26 @@ func _build_cage() -> void:
 		for gx in [-HALF_X - 0.04, 0.0, HALF_X + 0.04]:
 			Items3D.sph(cage_root, Vector3(0.18, 0.18, 0.18), gold, Vector3(gx, H + 0.30, HALF_Z + 0.04))
 
-	# Тёплая LED-гирлянда на клетке (светящиеся огоньки вдоль верхнего края!)
+	# Тёплая LED-гирлянда на клетке (светящиеся огоньки вдоль верхнего края — особенно ярко горят вечером и ночью!)
+	fairy_light = null
+	fairy_bulb_mat = null
 	if Game.has_cage_upgrade("cozy_lights"):
-		var bulb_m := StandardMaterial3D.new()
-		bulb_m.albedo_color = Color(1.0, 0.92, 0.65)
-		bulb_m.emission_enabled = true
-		bulb_m.emission = Color(1.0, 0.85, 0.48)
-		bulb_m.emission_energy_multiplier = 1.65
+		fairy_bulb_mat = StandardMaterial3D.new()
+		fairy_bulb_mat.albedo_color = Color(1.0, 0.92, 0.65)
+		fairy_bulb_mat.emission_enabled = true
+		fairy_bulb_mat.emission = Color(1.0, 0.84, 0.46)
+		fairy_bulb_mat.emission_energy_multiplier = 1.65
 		for bi in 13:
 			var u := float(bi) / 12.0
 			var bx := lerpf(-HALF_X + 0.3, HALF_X - 0.3, u)
 			var sag := sin(u * PI) * 0.48
-			Items3D.sph(cage_root, Vector3(0.12, 0.14, 0.12), bulb_m, Vector3(bx, H - 0.18 - sag, HALF_Z + 0.02))
+			Items3D.sph(cage_root, Vector3(0.12, 0.14, 0.12), fairy_bulb_mat, Vector3(bx, H - 0.18 - sag, HALF_Z + 0.02))
+		fairy_light = OmniLight3D.new()
+		fairy_light.position = Vector3(0.0, H - 0.8, 1.6)
+		fairy_light.omni_range = 16.0
+		fairy_light.light_color = Color(1.0, 0.86, 0.58)
+		fairy_light.light_energy = 0.15
+		cage_root.add_child(fairy_light)
 
 	# Полки (сплошные, с бортиком) и пандусы с поперечными рейками
 	var wood := Items3D.mat(Color(0.76, 0.59, 0.39), 0.72, "wood")
@@ -870,6 +997,11 @@ func _process(delta: float) -> void:
 			else:
 				var fi := clampi(int(floor(_plaque_anim_t / 4.0 * 64.0)), 0, 63)
 				fm.uv1_offset = Vector3(float(fi % 8) / 8.0, float(fi / 8) / 8.0, 0.0)
+	# Обновляем освещение дня и ночи по реальному времени устройства каждые 3 секунды
+	_day_poll -= delta
+	if _day_poll <= 0.0:
+		_day_poll = 3.0
+		apply_time_of_day()
 	# Проверяем расписание визитов голубя-гостя (1–2 раза в день)
 	if pigeon and bool(Game.state.get("intro_done", false)):
 		_pigeon_poll -= delta

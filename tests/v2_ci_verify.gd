@@ -173,6 +173,25 @@ func _run() -> void:
 		_req(Game.call("has_cage_upgrade", uid), "has_cage_upgrade failed for " + uid)
 	_req(rat.model._tail_idx.size() == 8, "Expected 8 tail bones for rope tail physics")
 
+	# Проверка v2.6: смена дня/ночи в реальном времени + жёсткое разделение коллизий двух крысок!
+	for hr in [8.0, 13.5, 19.2, 23.0]:
+		w.call("apply_time_of_day", hr)
+	_req(w.get("night_sky_root") != null and bool(w.get("night_sky_root").visible), "Night sky moon/stars should be visible at 23:00")
+	w.call("apply_time_of_day", 13.5)
+	_req(not bool(w.get("night_sky_root").visible), "Night sky should hide in daytime")
+	# Спавним вторую крыску в той же точке и проверяем, что _separate_from_peers разводит их без пересечения!
+	var r2_d: Dictionary = Game.call("make_rat", "himalayan", "f", "Бусинка", "curious", 7.0)
+	Game.call("add_rat", r2_d)
+	await process_frame
+	var rlist: Array = main.call("rat_nodes")
+	if rlist.size() >= 2:
+		rlist[0].position = Vector3(0.0, 0.0, 0.5)
+		rlist[1].position = Vector3(0.05, 0.0, 0.5)
+		for _s in 25:
+			await process_frame
+		var sep := Vector2(rlist[0].position.x - rlist[1].position.x, rlist[0].position.z - rlist[1].position.z).length()
+		_req(sep >= 1.25, "Rat collision separation too small: %.2f" % sep)
+
 	# Проверка ежедневных заданий, интерактивного ухода и мини-игр
 	Game.call("ensure_daily_quests")
 	var daily_d: Dictionary = Game.state.daily

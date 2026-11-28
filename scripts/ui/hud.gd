@@ -1508,6 +1508,26 @@ func open_settings() -> void:
 	_toggle_row(body, "Комфортный режим", "Мягкий режим без стресса: показатели снижаются медленно, питомцы не болеют, смерть отключена.", "comfort")
 
 	body.add_child(UI.lbl("Звук, графика и удобство:", 22, UI.SAGE_D, false, true))
+
+	# Смена дня и ночи (по умолчанию синхронизирована с реальными часами устройства!)
+	var dc_card := UI.card()
+	var dc_vb := UI.vb(8)
+	dc_vb.add_child(UI.lbl("Смена дня и ночи (сейчас: %s)" % Game.day_phase_name(), 20, UI.BROWN, true, true))
+	dc_vb.add_child(UI.lbl("Освещение, небо за окном, настольная лампа и гирлянда меняются по времени суток.", 16))
+	var dc_row := HFlowContainer.new()
+	dc_row.add_theme_constant_override("h_separation", 8)
+	dc_row.add_theme_constant_override("v_separation", 8)
+	var cur_dc := str(Game.setting("day_cycle") if Game.setting("day_cycle") != null else "realtime")
+	for opt in [["realtime", "Как в жизни (часы)"], ["morning", "Утро"], ["day", "День"], ["evening", "Вечер"], ["night", "Ночь"]]:
+		var oid: String = opt[0]
+		var olbl: String = opt[1]
+		dc_row.add_child(UI.btn(olbl, "", func():
+			Game.set_setting("day_cycle", oid)
+			open_settings(), "primary" if cur_dc == oid else "secondary", 42))
+	dc_vb.add_child(dc_row)
+	dc_card.add_child(dc_vb)
+	body.add_child(dc_card)
+
 	_toggle_row(body, "Интерактивный уход (совочек и налив воды)", "Когда включено — убираешь наполнитель совочком и наливаешь воду вручную. Если выключить — можно наполнять и убирать простым нажатием кнопки.", "interactive_care")
 	_toggle_row(body, "60 FPS (плавная картинка)", "Повышенная плавность анимаций на Android.", "fps60")
 	_toggle_row(body, "Вибрация при поглаживании", "Мягкий тактильный отклик на смартфоне.", "vibration")

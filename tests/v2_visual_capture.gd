@@ -1,17 +1,15 @@
 extends Node3D
-## Визуальная проверка RAT HOME v2.5:
-## 1) v25_hud_clean_1rat.png — Чистый главный экран (без плашек корма/воды/чистоты по центру, кнопка «Клетка» слева сверху, 1 крыска на иконках!)
-## 2) v25_cage_status.png — Новое окно «Состояние клетки» по кнопке клетки слева сверху
-## 3) v25_shop_cages.png — Обновлённый магазин «Клетка и пол» (5 видов подстилки + улучшения клетки + цвет каркаса)
-## 4) v25_upgraded_cage_2rats.png — Прокачанная клетка (флисовый коврик, LED-гирлянда, авто-кормушка, латунь, 2 крыски -> иконка с 2 крысками!)
-## 5) v25_tail_closeup.png — Крупный план живого гибкого хвоста-шнурка в движении и на луговом сене с ромашками!
+## Визуальная проверка RAT HOME v2.6:
+## 1) v26_night_room.png — Ночная уютная 3D-комната: тёплая настольная лампа, светящаяся LED-гирлянда, луна и звёзды за окном!
+## 2) v26_sunset_window.png — Закатное небо за окном и тёплый вечерний свет в комнате!
+## 3) v26_rats_interact_nocollide.png — Две крыски взаимодействуют нос-к-носу с сердечками ♥ БЕЗ пересечения 3D-тел и текстур!
 
 var out_dir := "C:/Users/worsan/.gemini/antigravity/brain/f6a12bf2-59f3-4b6e-9b60-96f146f0c676/renders/"
 
 func _ready() -> void:
 	call_deferred("_run")
 
-func _snap(name: String, frames := 16) -> void:
+func _snap(name: String, frames := 14) -> void:
 	for i in frames:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
@@ -23,97 +21,69 @@ func _run() -> void:
 	Game.autosave_enabled = false
 	Game.new_state()
 	Game.state.intro_done = true
-	Game.state.coins = 1200
-	Game.state.cage.bowl.pellets = 75.0
-	Game.state.cage.bowl.veg = 1
-	Game.state.cage.bowl["seeds"] = 1
+	Game.state.coins = 1500
+	Game.buy_bedding("fleece")
+	Game.buy_frame("brass")
+	Game.buy_upgrade("cozy_lights")
+	Game.buy_upgrade("auto_feeder")
+	Game.buy_upgrade("eco_bottle")
+	var r2_d := Game.make_rat("himalayan", "f", "Бусинка", "curious", 7.0, "ruby", "dumbo", false)
+	Game.add_rat(r2_d)
+
 	var main_ps := load("res://scenes/main.tscn") as PackedScene
 	var main := main_ps.instantiate() as Main
 	get_tree().root.add_child(main)
 	main.world.refresh_state_visuals()
 	main.hud.refresh_soft()
-
-	# 1. Чистый главный экран с 1 крыской (иконки с 1 крыской, кнопка клетки слева сверху, живой хвост-шнурок!)
-	var r1: Rat = main.rat_nodes()[0]
-	r1.moving = false
-	r1.path.clear()
-	r1.controlled = "show"
-	r1.position = Vector3(-0.6, 0.0, 0.9)
-	r1.yaw = -0.75
-	r1.model.play_clip("Idle_Sniff", 1.0, true)
-	# Плавно продвинем крыску чуть вперёд с поворотом, чтобы хвост лёг натуральной волной-шнурком!
-	for step in 22:
-		r1.position += Vector3(0.055, 0.0, 0.018)
-		r1.yaw = lerpf(-0.75, -1.15, float(step) / 22.0)
-		r1.rotation.y = r1.yaw
-		await get_tree().process_frame
-	main.rig.follow = null
-	main.rig.t_target = Vector3(1.1, 3.4, 0.0)
-	main.rig.t_dist = 19.2
-	main.rig.t_yaw = 0.04
-	main.rig.t_pitch = 0.20
-	main.rig.target = main.rig.t_target; main.rig.dist = main.rig.t_dist; main.rig.yaw = main.rig.t_yaw; main.rig.pitch = main.rig.t_pitch
-	await _snap("v25_hud_clean_1rat.png", 14)
-
-	# 2. Новое окно «Состояние клетки» (по кнопке клетки слева сверху)
-	main.hud.open_cage_status()
-	await _snap("v25_cage_status.png", 10)
-
-	# 3. Магазин → Клетка и пол (5 видов подстилки + улучшения клетки!)
-	main.hud.open_shop("cages")
-	await _snap("v25_shop_cages.png", 10)
-	main.hud._close_modal()
-
-	# 4. Улучшенная клетка (флисовый коврик, LED-гирлянда, авто-кормушка, эко-поилка, латунный каркас) + 2 крыски (иконки с 2 крысками!)
-	Game.buy_bedding("fleece")
-	Game.buy_frame("brass")
-	Game.buy_upgrade("auto_feeder")
-	Game.buy_upgrade("eco_bottle")
-	Game.buy_upgrade("cozy_lights")
-	Game.buy_upgrade("deep_tray")
-	var r2_d := Game.make_rat("himalayan", "f", "Бусинка", "", 7.0, "ruby", "dumbo", false)
-	Game.add_rat(r2_d)
-	main.hud.refresh_soft()
 	await get_tree().process_frame
+
+	# Стресс-тест столкновения: ставим двух крысок прямо друг на друга и даём _separate_from_peers развести их!
 	var rlist := main.rat_nodes()
-	if rlist.size() >= 2:
-		var ra: Rat = rlist[0]
-		var rb: Rat = rlist[1]
-		ra.moving = false; ra.path.clear(); ra.controlled = "show"
-		rb.moving = false; rb.path.clear(); rb.controlled = "show"
-		ra.position = Vector3(-1.4, 0.0, 0.7)
-		ra.yaw = -1.25
-		ra.model.play_clip("Walk_Scurry", 1.0, true)
-		rb.position = Vector3(1.7, 0.0, 1.0)
-		rb.yaw = 0.75
-		rb.model.play_clip("Rear_Beg", 1.0, true)
-		for step in 28:
-			ra.position += Vector3(0.06, 0.0, -0.025 * sin(float(step) * 0.16))
-			ra.yaw = -1.25 + sin(float(step) * 0.14) * 0.42
-			ra.rotation.y = ra.yaw
-			rb.rotation.y = rb.yaw
-			await get_tree().process_frame
-	await _snap("v25_upgraded_cage_2rats.png", 12)
+	var ra: Rat = rlist[0]
+	var rb: Rat = rlist[1]
+	ra.moving = false; ra.path.clear(); ra.controlled = "show"
+	rb.moving = false; rb.path.clear(); rb.controlled = "show"
+	ra.position = Vector3(-0.3, 0.0, 0.85)
+	rb.position = Vector3(-0.15, 0.0, 0.85)
+	ra._partner = rb
+	rb._partner = ra
+	ra.activity = "nose"
+	rb.activity = "nose"
+	ra.act_dur = 99.0; rb.act_dur = 99.0
+	for _i in 35:
+		await get_tree().process_frame
+	ra.show_heart(2.0)
+	rb.show_heart(2.0)
+	var sep_d := Vector2(ra.position.x - rb.position.x, ra.position.z - rb.position.z).length()
+	print("SEPARATED_DIST=", sep_d)
 
-	# 5. Крупный план гибкого хвоста-шнурка на луговом сене с ромашками!
-	Game.buy_bedding("meadow")
-	await get_tree().process_frame
-	if rlist.size() >= 1:
-		var rc: Rat = rlist[0]
-		rc.position = Vector3(-0.9, 0.0, 1.0)
-		rc.yaw = -1.1
-		rc.model.play_clip("Walk_Scurry", 1.0, true)
-		for step in 32:
-			var t := float(step) / 32.0
-			rc.position = Vector3(-0.9 + t * 2.1, 0.0, 1.0 + sin(t * PI * 1.4) * 0.65)
-			rc.yaw = -1.45 - cos(t * PI * 1.4) * 0.55
-			rc.rotation.y = rc.yaw
-			await get_tree().process_frame
-		main.rig.t_target = rc.position + Vector3(-0.55, 0.45, 0.1)
-		main.rig.t_dist = 4.9
-		main.rig.t_yaw = 0.15
-		main.rig.t_pitch = 0.48
-		main.rig.target = main.rig.t_target; main.rig.dist = main.rig.t_dist; main.rig.yaw = main.rig.t_yaw; main.rig.pitch = main.rig.t_pitch
-	await _snap("v25_tail_closeup.png", 12)
+	# 1. Ночная уютная комната с видом на луну/звёзды за окном, настольную лампу и LED-гирлянду!
+	Game.state.settings["day_cycle"] = "night"
+	main.world.apply_time_of_day(23.0)
+	main.rig.follow = null
+	main.rig.t_target = Vector3(-3.0, 3.8, 0.2)
+	main.rig.t_dist = 20.5
+	main.rig.t_yaw = 0.56
+	main.rig.t_pitch = 0.16
+	main.rig.target = main.rig.t_target; main.rig.dist = main.rig.t_dist; main.rig.yaw = main.rig.t_yaw; main.rig.pitch = main.rig.t_pitch
+	await _snap("v26_night_room.png", 14)
+
+	# 2. Закатное небо за окном и тёплый вечерний свет!
+	Game.state.settings["day_cycle"] = "evening"
+	main.world.apply_time_of_day(19.0)
+	await _snap("v26_sunset_window.png", 10)
+
+	# 3. Крупный план взаимодействия двух крысок днём: нос-к-носу, сердечки ♥, гибкие хвосты и 0 пересечений!
+	Game.state.settings["day_cycle"] = "day"
+	main.world.apply_time_of_day(13.5)
+	ra.show_heart(1.6)
+	rb.show_heart(1.6)
+	var mid := (ra.position + rb.position) * 0.5
+	main.rig.t_target = mid + Vector3(0.0, 0.55, 0.0)
+	main.rig.t_dist = 4.6
+	main.rig.t_yaw = 0.0
+	main.rig.t_pitch = 0.34
+	main.rig.target = main.rig.t_target; main.rig.dist = main.rig.t_dist; main.rig.yaw = main.rig.t_yaw; main.rig.pitch = main.rig.t_pitch
+	await _snap("v26_rats_interact_nocollide.png", 12)
 
 	get_tree().quit()

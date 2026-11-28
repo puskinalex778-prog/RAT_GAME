@@ -12,6 +12,8 @@ var world: World
 var model: RatModel
 var label: Label3D
 var zzz: Label3D
+var heart_lbl: Label3D
+var _heart_t := 0.0
 var pers: Dictionary
 
 # Навигация и плавное движение
@@ -80,6 +82,19 @@ func setup(d: Dictionary, w: World) -> void:
 	zzz.visible = false
 	zzz.font = lbl_font
 	add_child(zzz)
+
+	heart_lbl = Label3D.new()
+	heart_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	heart_lbl.font_size = 54
+	heart_lbl.text = "♥"
+	heart_lbl.modulate = Color(0.96, 0.44, 0.52, 0.95)
+	heart_lbl.outline_size = 8
+	heart_lbl.outline_modulate = Color(1.0, 0.95, 0.92, 0.9)
+	heart_lbl.position = Vector3(0.0, 1.55, 0.0)
+	heart_lbl.no_depth_test = true
+	heart_lbl.visible = false
+	heart_lbl.font = lbl_font
+	add_child(heart_lbl)
 
 	offset = Vector3(Game.rng.randf_range(-0.22, 0.22), 0.0, Game.rng.randf_range(-0.20, 0.20))
 	var ar: String = d.get("loc", "cage")
@@ -151,6 +166,15 @@ func _process(delta: float) -> void:
 	if zzz.visible:
 		zzz.position.y = 1.32 + sin(Time.get_ticks_msec() / 550.0) * 0.12
 
+	if _heart_t > 0.0 and heart_lbl:
+		_heart_t = maxf(0.0, _heart_t - dt)
+		heart_lbl.visible = _heart_t > 0.0
+		var u := 1.0 - (_heart_t / 1.9)
+		heart_lbl.position.y = 1.45 + u * 0.65
+		heart_lbl.modulate.a = clampf(sin(u * PI) * 1.4, 0.0, 1.0)
+	elif heart_lbl:
+		heart_lbl.visible = false
+
 	# Естественный цикл энергии (бодрствование ↔ спокойный сон)
 	var e := energy()
 	if is_sleeping():
@@ -178,7 +202,51 @@ func _process(delta: float) -> void:
 			if think_cd <= 0.0:
 				_choose_utility_action()
 
+	_separate_from_peers(dt)
 	_orient(dt)
+
+func show_heart(dur := 1.9) -> void:
+	_heart_t = maxf(_heart_t, dur)
+
+## Жёсткое мягкое разделение коллизий между крысками, чтобы их 3D-тела и текстуры НИКОГДА не пересекались!
+func _separate_from_peers(dt: float) -> void:
+	if seg_type == "climb":
+		return
+	var ar := area()
+	var my_pos := global_position
+	var push := Vector3.ZERO
+	for o_raw in _others():
+		var o: Rat = o_raw
+		if not is_instance_valid(o) or o.seg_type == "climb":
+			continue
+		if absf(my_pos.y - o.global_position.y) > 1.05:
+			continue
+		var diff := Vector2(my_pos.x - o.global_position.x, my_pos.z - o.global_position.z)
+		var dist := diff.length()
+		var both_sleep: bool = is_sleeping() and o.is_sleeping()
+		var interacting: bool = (_partner == o) or (o._partner == self)
+		var min_d := 1.28 if both_sleep else (1.78 if interacting else 1.68)
+		if dist < min_d:
+			var dir2: Vector2
+			if dist > 0.002:
+				dir2 = diff / dist
+			else:
+				var ang := float(int(data.id) * 137 % 360) * PI / 180.0
+				dir2 = Vector2(cos(ang), sin(ang))
+			var overlap := (min_d - dist) * 0.55
+			push.x += dir2.x * overlap
+			push.z += dir2.y * overlap
+	if push.length_squared() > 0.00001:
+		var k := minf(1.0, dt * 18.0)
+		var np := global_position + push * k
+		if ar == "cage":
+			np.x = clampf(np.x, -World.HALF_X + 0.78, World.HALF_X - 0.78)
+			np.z = clampf(np.z, -World.HALF_Z + 0.72, World.HALF_Z - 0.72)
+		else:
+			np.x = clampf(np.x, World.PEN_C.x - 4.7, World.PEN_C.x + 4.7)
+			np.z = clampf(np.z, World.PEN_C.z - 4.7, World.PEN_C.z + 4.7)
+		global_position.x = np.x
+		global_position.z = np.z
 
 func _orient(dt: float) -> void:
 	var dyaw := wrapf(yaw - _prev_yaw, -PI, PI)
@@ -274,6 +342,20 @@ func _move(dt: float) -> void:
 	model.walk_rate = cur_speed * 4.4
 	model.set_activity_anim("walk", clampf(cur_speed / 2.2, 0.75, 1.85))
 
+	# Если идём на социальное взаимодействие к подруге/другу — останавливаемся прямо перед носом (1.48), не заходя внутрь!
+	if goal.get("type", "") == "social":
+		var peer: Rat = goal.get("partner", null)
+		if peer and is_instance_valid(peer) and absf(global_position.y - peer.global_position.y) < 0.75:
+			var hdist := Vector2(global_position.x - peer.global_position.x, global_position.z - peer.global_position.z).length()
+			if hdist <= 1.84:
+				path.clear()
+				moving = false
+				cur_speed = 0.0
+				pitch = 0.0
+				model.walk_rate = 0.0
+				_arrive()
+				return
+
 	if seg_t >= 1.0:
 		if path.is_empty():
 			moving = false
@@ -325,12 +407,14 @@ func _choose_utility_action() -> void:
 	var e := energy()
 	var wave := 0.5 + 0.5 * sin(_sleep_wave)
 
-	# 1. Сон в гамаке или домике (естественные циклы отдыха — не бегают без остановки!)
+	# 1. Сон в гамаке или домике (естественные циклы отдыха + чуть уютнее и сонливее ночью!)
 	var sleep_score := 0.25
 	if e < 32.0:
 		sleep_score = 6.5
 	elif e < 52.0:
 		sleep_score = 2.4 * (0.7 + 0.6 * wave)
+	if Game.is_night_now():
+		sleep_score *= 1.55
 	sleep_score *= (0.75 + 0.8 * float(pers.cozy))
 
 	var hammocks := world.occupied_slots(ar, func(it): return it.kind == "cozy")
@@ -407,13 +491,22 @@ func _choose_utility_action() -> void:
 			go_to(world.slots[sid].acc, {"type": "toy", "slot": sid})
 		})
 
-	# 9. Социальное поведение (груминг друг друга, игровая возня, приветствие носиками)
+	# 9. Социальное поведение (5 живых взаимодействий: носиками, груминг, возня-бокс, догонялки и совместный сон!)
 	var peers := _others().filter(func(o): return not o.is_busy_social())
-	if not peers.is_empty() and e > 34.0:
-		options.append({"w": 2.4 * (0.5 + float(pers.social)), "fn": func():
+	if not peers.is_empty() and e > 30.0:
+		options.append({"w": 3.1 * (0.55 + float(pers.social)), "fn": func():
 			var peer: Rat = peers[Game.rng.randi() % peers.size()]
-			var kind := "wrestle" if (Game.rng.randf() < 0.42 * float(pers.activity) + 0.15) else "groom_other"
-			go_to(peer.cur_node, {"type": "social", "partner": peer, "kind": kind, "run": kind == "wrestle"})
+			var roll := Game.rng.randf()
+			var kind := "nose_greet"
+			if roll < 0.26:
+				kind = "nose_greet"
+			elif roll < 0.56:
+				kind = "groom_other"
+			elif roll < 0.80:
+				kind = "wrestle"
+			else:
+				kind = "chase_play"
+			go_to(peer.cur_node, {"type": "social", "partner": peer, "kind": kind, "run": kind in ["wrestle", "chase_play"]})
 		})
 
 	# 10. Свободное исследование клетки (включая полки, 2-й и 3-й этажи!)
@@ -475,15 +568,22 @@ func _arrive() -> void:
 				spot = sid
 				var sp: Vector3 = world.slots[sid].pos
 				var occ := _slot_occupants(sid)
-				global_position = sp + Vector3((occ - 0.5) * 0.45 if occ > 0 else 0.0, -0.35, 0.0)
+				var side_off := (-0.62 if occ == 0 else (0.62 if occ == 1 else 0.0))
+				global_position = sp + Vector3(side_off, -0.35, 0.0)
 				model.set_blob(false)
+				if occ > 0:
+					show_heart(2.0)
 			_set_activity("sleep_hammock", Game.rng.randf_range(12.0, 22.0), {"sleep_clip": "sleep_curl" if Game.rng.randf() < 0.58 else "sleep_loaf"})
 		"sleep_house":
 			var sid: String = goal.get("slot", "")
 			if world.slots.has(sid):
 				spot = sid
 				var sp: Vector3 = world.slots[sid].pos
-				global_position = sp + Vector3(Game.rng.randf_range(-0.22, 0.22), 0.02, 0.15)
+				var occ := _slot_occupants(sid)
+				var side_off := (-0.58 if occ == 0 else 0.58)
+				global_position = sp + Vector3(side_off, 0.02, 0.15)
+				if occ > 0:
+					show_heart(2.0)
 			_set_activity("sleep", Game.rng.randf_range(10.0, 18.0), {"sleep_clip": "sleep_curl" if Game.rng.randf() < 0.58 else "sleep_loaf"})
 		"fetch_paper":
 			model.hold("paper", true)
@@ -527,19 +627,48 @@ func _arrive() -> void:
 			var peer: Rat = goal.get("partner", null)
 			if peer and is_instance_valid(peer) and not peer.is_busy_social():
 				var skind: String = goal.get("kind", "groom_other")
+				# Аккуратно разводим крысок на идеальную дистанцию нос-к-носу (1.46) БЕЗ пересечения текстур!
+				var dv := Vector2(global_position.x - peer.global_position.x, global_position.z - peer.global_position.z)
+				var dir2 := dv.normalized() if dv.length() > 0.01 else Vector2(1.0, 0.0)
+				if dv.length() < 1.78:
+					var target_p := Vector3(peer.global_position.x + dir2.x * 1.80, global_position.y, peer.global_position.z + dir2.y * 1.80)
+					global_position = _clamp_cage_pos(target_p)
 				_partner = peer
 				peer._partner = self
 				face_point(peer.global_position)
 				peer.face_point(global_position)
-				var dur := Game.rng.randf_range(4.0, 6.5)
-				if skind == "wrestle":
+				var dur := Game.rng.randf_range(3.8, 6.2)
+				if skind == "chase_play":
+					# Догонялки: одна крыска весело убегает к другой точке клетки, а вторая бежит следом!
+					var dst := world.random_node(area())
+					Sfx.play("squeak", 1.32)
+					show_heart(1.6)
+					peer.show_heart(1.6)
+					model.trigger_tail_wiggle(1.8)
+					peer.model.trigger_tail_wiggle(1.8)
+					_partner = null
+					peer._partner = null
+					Game.bump_relation(data, peer.data, 4.0)
+					if dst != "":
+						peer.go_to(dst, {"type": "explore", "run": true})
+						go_to(dst, {"type": "explore", "run": true})
+					return
+				elif skind == "wrestle":
 					_set_activity("wrestle", dur)
 					peer._set_activity("wrestle", dur)
 					Sfx.play("squeak", 1.25)
+				elif skind == "nose_greet":
+					_set_activity("nose", dur * 0.85)
+					peer._set_activity("nose", dur * 0.85)
+					Sfx.play("squeak", 1.12)
 				else:
 					_set_activity("groom_other", dur)
 					peer._set_activity("groomed", dur)
-				Game.bump_relation(data, peer.data, 3.5)
+				show_heart(2.0)
+				peer.show_heart(2.0)
+				model.trigger_tail_wiggle(1.8)
+				peer.model.trigger_tail_wiggle(1.8)
+				Game.bump_relation(data, peer.data, 3.8)
 			else:
 				_set_activity("sniff", 2.2)
 		_:
@@ -571,8 +700,18 @@ func _finish_activity() -> void:
 func _act_process(dt: float) -> void:
 	match activity:
 		"wrestle":
-			model.set_activity_anim("wrestle", 1.1)
+			if _partner and is_instance_valid(_partner):
+				face_point(_partner.global_position)
+			model.set_activity_anim("wrestle", 1.15)
 			global_position.y = world.nodes.get(cur_node, global_position).y + absf(sin(act_t * 9.0)) * 0.22
+		"nose":
+			if _partner and is_instance_valid(_partner):
+				face_point(_partner.global_position)
+			model.set_activity_anim("sniff", 1.25)
+		"groom_other":
+			if _partner and is_instance_valid(_partner):
+				face_point(_partner.global_position)
+			model.set_activity_anim("groom_other", 1.1)
 		"wheel":
 			var sid: String = act_data.get("slot", "")
 			world.spin(sid, dt)
