@@ -19,11 +19,17 @@ var pets_lbl: Label
 var pets_top_btn: Button
 var pets_dock_btn: Button
 var cage_top_btn: Button
+var decor_top_btn: Button
+var shop_dock_btn: Button
+var care_dock_btn: Button
+var games_dock_btn: Button
+var treat_btn: Button
 var cam_box: HBoxContainer
 var pet_mode_btn: Button
 var play_mode_btn: Button
 var pen_switch_btn: Button
 var quests_btn: Button
+var tutorial: GuidedTutorial
 var toast_panel: PanelContainer
 var toast_lbl: Label
 var _toast_t := 0.0
@@ -66,6 +72,8 @@ func _ready() -> void:
 	_build_cutscene_ui()
 	_build_toast()
 	_build_modal_layer()
+	tutorial = GuidedTutorial.new(self)
+	root.add_child(tutorial)
 
 	Game.coins_changed.connect(func(_v): refresh_soft())
 	Game.changed.connect(refresh_soft)
@@ -85,6 +93,8 @@ func _process(delta: float) -> void:
 
 func is_over_ui(pos: Vector2) -> bool:
 	if _modal_open:
+		return true
+	if tutorial and tutorial.is_blocking_at(pos):
 		return true
 	if cutscene_ui and cutscene_ui.visible:
 		return true
@@ -183,7 +193,8 @@ func _build_main_hud() -> void:
 	top_bar.add_child(sp_r)
 
 	# Справа: Обустроить и Настройки (без памятного сердечка наверху — картина висит на стене комнаты!)
-	top_bar.add_child(UI.btn("Обустроить", "", func(): enter_decor_mode(true), "secondary", 52))
+	decor_top_btn = UI.btn("Обустроить", "", func(): enter_decor_mode(true), "secondary", 52)
+	top_bar.add_child(decor_top_btn)
 	top_bar.add_child(UI.btn("", "icons/settings", func(): open_settings(), "secondary", 52))
 
 	# --- Мягкая стартовая подсказка (можно скрыть) ---
@@ -219,9 +230,15 @@ func _build_main_hud() -> void:
 	var dock := UI.hb(8)
 	pets_dock_btn = UI.btn("Питомцы", "icons/pet_one", func(): open_pets_list(), "secondary", 58)
 	dock.add_child(pets_dock_btn)
-	dock.add_child(UI.btn("Магазин", "icons/shop", func(): open_shop("food"), "secondary", 58))
-	dock.add_child(UI.btn("Уход", "icons/pellet_food", func(): open_care(), "secondary", 58))
-	dock.add_child(UI.btn("Игры", "icons/training_target", func(): MiniGames.open_hub(self), "primary", 58))
+	shop_dock_btn = UI.btn("Магазин", "icons/shop", func(): open_shop("food"), "secondary", 58)
+	dock.add_child(shop_dock_btn)
+	care_dock_btn = UI.btn("Уход", "icons/pellet_food", func(): open_care(), "secondary", 58)
+	dock.add_child(care_dock_btn)
+	games_dock_btn = UI.btn("Игры", "icons/training_target", func():
+		if tutorial:
+			tutorial.notify_action("open_games")
+		MiniGames.open_hub(self), "primary", 58)
+	dock.add_child(games_dock_btn)
 	quests_btn = UI.btn("Задания", "icons/quests", func(): open_quests(), "secondary", 58)
 	dock.add_child(quests_btn)
 	dock.add_child(UI.btn("Альбом", "icons/camera", func(): open_album(), "secondary", 58))
@@ -439,7 +456,7 @@ func refresh_soft() -> void:
 func _refresh_hint() -> void:
 	if not hint_wrap:
 		return
-	if not bool(Game.setting("hints")) or not bool(Game.state.intro_done) or _toast_t > 0.0:
+	if not bool(Game.setting("hints")) or not bool(Game.state.intro_done) or _toast_t > 0.0 or (tutorial and tutorial.active):
 		hint_wrap.visible = false
 		return
 	var next_q: Dictionary = {}
@@ -469,11 +486,14 @@ func on_selection() -> void:
 
 	sel_box.add_child(UI.btn(r.display_name(), "", func(): open_card(r), "secondary", 54))
 
-	sel_box.add_child(UI.btn("Угостить", "icons/fruit_treat", func():
+	treat_btn = UI.btn("Угостить", "icons/fruit_treat", func():
 		var msg := r.cmd_treat()
 		if msg != "":
 			toast(msg, "rat")
-		refresh_soft(), "primary", 54))
+		if tutorial:
+			tutorial.notify_action("treat_rat")
+		refresh_soft(), "primary", 54)
+	sel_box.add_child(treat_btn)
 
 	sel_box.add_child(UI.btn("Позвать", "", func():
 		var msg := r.cmd_call()
@@ -1088,6 +1108,8 @@ func open_pets_list() -> void:
 #  4. Магазин (все 9 разделов + Центр знакомства)
 # =====================================================================
 func open_shop(tab := "food") -> void:
+	if tutorial:
+		tutorial.notify_action("open_shop")
 	Sfx.play_voice_once("tut_shop")
 	var sz := Vector2(990, 615) if tab == "adopt" else Vector2(900, 590)
 	var body := _open_modal("Магазин • %d монет" % int(Game.state.coins), sz)
@@ -1230,6 +1252,8 @@ func _shop_swatch_row(body: VBoxContainer, title: String, desc: String, c1: Colo
 
 ## Окно состояния клетки (открывается по кнопке с иконкой клетки слева сверху!)
 func open_cage_status() -> void:
+	if tutorial:
+		tutorial.notify_action("open_cage")
 	Sfx.play_voice_once("tut_cage")
 	var body := _open_modal("Состояние клетки", Vector2(780, 560))
 	var b: Dictionary = Game.state.cage.bowl
@@ -1333,6 +1357,8 @@ func _shop_row(body: VBoxContainer, title: String, desc: String, icon_p: String,
 #  5. Интерактивный уход: кормление из инвентаря, долив поилки и уборка
 # =====================================================================
 func open_care() -> void:
+	if tutorial:
+		tutorial.notify_action("open_care")
 	Sfx.play_voice_once("tut_care")
 	var body := _open_modal("Уход за клеткой и питомцами", Vector2(820, 580))
 	var b: Dictionary = Game.state.cage.bowl
@@ -1636,6 +1662,11 @@ func open_settings() -> void:
 
 	var foot := UI.hb(10)
 	foot.add_child(UI.btn("♥ Памятная табличка", "", func(): open_dedication(), "accent", 52))
+	foot.add_child(UI.btn("Пройти обучение", "", func():
+		_close_modal()
+		main.select_rat(null)
+		if tutorial:
+			tutorial.start(0), "secondary", 52))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; foot.add_child(sp)
 	foot.add_child(UI.btn("Сбросить игру", "", func():
 		Game.reset_game()
@@ -1679,7 +1710,9 @@ func show_summary() -> void:
 		body.add_child(UI.lbl(str(line), 20))
 	body.add_child(UI.btn("Поздороваться с крысками", "", func():
 		Game.return_summary.clear()
-		_close_modal(), "primary", 56))
+		_close_modal()
+		if not bool(Game.state.get("tutorial_done", false)) and tutorial:
+			tutorial.start(0), "primary", 56))
 
 # =====================================================================
 #  11. Режим обустройства клетки и фоторежим
@@ -1694,6 +1727,8 @@ func enter_photo_mode(on: bool) -> void:
 
 func enter_decor_mode(on: bool) -> void:
 	if on:
+		if tutorial:
+			tutorial.notify_action("open_decor")
 		Sfx.play_voice_once("tut_decor")
 	main.enter_decor(on)
 	hud_box.visible = not on

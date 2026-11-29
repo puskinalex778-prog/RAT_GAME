@@ -328,6 +328,28 @@ func _run() -> void:
 	await process_frame
 	hud_n.call("_close_modal")
 
+	# v3.0 проверки: 8-й клип Drink_Bottle, стабильные позы Drink/Groom (без поклонов), 0 зависания в воздухе, голубь >= 15 мин, пошаговое обучение!
+	var ap2: AnimationPlayer = r_node.get("model").get("anim_player")
+	_req(ap2 != null and ap2.has_animation("Drink_Bottle"), "Drink_Bottle animation missing from rat_rigged.glb")
+	# Проверка: голубь НЕ появляется первые 14 минут!
+	Game.set("session_play_s", 600.0)
+	var pv_early: Dictionary = Game.call("check_pigeon_visit")
+	_req(not bool(pv_early.get("active", false)), "Pigeon appeared before 15 minutes!")
+	# Проверка: random_node никогда не возвращает узлы лазания в воздухе
+	for _i in 60:
+		var rn: String = w.call("random_node", "cage")
+		_req(not (rn in ["h1e", "h2e", "h3e", "w1e", "lw0", "rw0", "w1b", "aw", "bw"]), "random_node picked air climb node: " + rn)
+	# Проверка пошагового обучения с подсветкой
+	var tut: Node = hud_n.get("tutorial")
+	_req(tut != null, "GuidedTutorial missing on HUD")
+	tut.call("start", 0)
+	_req(bool(tut.get("active")), "GuidedTutorial failed to activate")
+	for act_id in ["select_rat", "pet_rat", "treat_rat", "open_cage", "open_care", "open_shop", "open_decor", "open_games"]:
+		tut.call("notify_action", act_id)
+		if bool(tut.get("waiting_return")):
+			tut.call("notify_returned_to_cage")
+	_req(not bool(tut.get("active")) and bool(Game.get("state").get("tutorial_done", false)), "GuidedTutorial did not complete all 8 steps")
+
 	_req(Game.call("save_game"), "save_game failed")
 
 	main.queue_free()

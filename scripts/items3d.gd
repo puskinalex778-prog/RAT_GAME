@@ -488,6 +488,44 @@ static func bottle() -> Node3D:
 	# Металлический носик с шариком внутрь клетки
 	cyl(root, 0.05, 0.05, 1.05, metal, Vector3(-0.42, 0.90, 0), Vector3(0, 0, -0.88), 12)
 	sph(root, Vector3.ONE * 0.055, metal, Vector3(-0.82, 0.56, 0))
+	# Блестящая капелька воды на самом кончике носика поилки (увеличивается и пульсирует, когда крыска пьёт!)
+	var drop_m := StandardMaterial3D.new()
+	drop_m.albedo_color = Color(0.68, 0.92, 1.0, 0.88)
+	drop_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drop_m.roughness = 0.06
+	drop_m.metallic = 0.05
+	drop_m.emission_enabled = true
+	drop_m.emission = Color(0.55, 0.86, 1.0)
+	drop_m.emission_energy_multiplier = 0.35
+	var drop := sph(root, Vector3(0.055, 0.072, 0.055), drop_m, Vector3(-0.84, 0.49, 0.0))
+	drop.name = "Droplet"
+	drop.set_meta("base_s", Vector3(0.055, 0.072, 0.055))
+	drop.visible = false
+	drop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Поднимающиеся пузырьки воздуха внутри колбы с водой во время питья!
+	var bubs := Node3D.new()
+	bubs.name = "Bubbles"
+	var bub_m := StandardMaterial3D.new()
+	bub_m.albedo_color = Color(0.92, 0.98, 1.0, 0.86)
+	bub_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bub_m.roughness = 0.05
+	bub_m.emission_enabled = true
+	bub_m.emission = Color(0.85, 0.96, 1.0)
+	bub_m.emission_energy_multiplier = 0.45
+	var b_offs := [
+		Vector3(-0.07, 1.46, 0.06), Vector3(0.08, 1.72, -0.05), Vector3(-0.04, 1.98, -0.08),
+		Vector3(0.06, 2.24, 0.07), Vector3(0.0, 2.50, 0.02),
+	]
+	for bi in b_offs.size():
+		var br := 0.055 + (bi % 3) * 0.018
+		var bs := sph(bubs, Vector3.ONE * br, bub_m, b_offs[bi])
+		bs.set_meta("base_s", Vector3.ONE * br)
+		bs.set_meta("phase", float(bi) / float(b_offs.size()))
+		bs.set_meta("ox", b_offs[bi].x)
+		bs.set_meta("oz", b_offs[bi].z)
+		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bubs.visible = false
+	root.add_child(bubs)
 	# Надёжный держатель на прутьях снаружи
 	torus(root, 0.31, 0.36, cap, Vector3(0, 2.35, 0))
 	box(root, Vector3(0.18, 0.46, 0.44), cap, Vector3(-0.34, 2.35, 0))
@@ -498,6 +536,34 @@ static func update_bottle(b: Node3D, level: float) -> void:
 	var l := clampf(level / 100.0, 0.02, 1.0)
 	w.scale = Vector3(1, l, 1)
 	w.position.y = 1.38 + 0.78 * l
+
+static func animate_bottle_drinking(b: Node3D, active: bool, dt: float, level: float) -> void:
+	if b == null or not is_instance_valid(b):
+		return
+	var drop := b.get_node_or_null("Droplet") as Node3D
+	var bubs := b.get_node_or_null("Bubbles") as Node3D
+	if drop:
+		drop.visible = active
+		if active:
+			var base_d: Vector3 = drop.get_meta("base_s", Vector3(0.055, 0.072, 0.055))
+			var t_s := Time.get_ticks_msec() / 1000.0
+			var pulse := 0.82 + 0.32 * absf(sin(t_s * 5.2))
+			drop.scale = Vector3(base_d.x * pulse, base_d.y * (pulse * 1.12), base_d.z * pulse)
+			drop.position.y = 0.50 - 0.03 * absf(sin(t_s * 5.2))
+	if bubs:
+		bubs.visible = active and level > 4.0
+		if bubs.visible:
+			var top_y := 1.38 + 1.50 * clampf(level / 100.0, 0.06, 1.0)
+			var bot_y := 1.40
+			for ch in bubs.get_children():
+				var base_b: Vector3 = ch.get_meta("base_s", Vector3.ONE * 0.05)
+				var ph := fposmod(float(ch.get_meta("phase", 0.0)) + dt * 0.62, 1.0)
+				ch.set_meta("phase", ph)
+				var ox := float(ch.get_meta("ox", 0.0))
+				var oz := float(ch.get_meta("oz", 0.0))
+				ch.position = Vector3(ox + sin(ph * TAU * 2.0) * 0.035, lerpf(bot_y, top_y, ph), oz + cos(ph * TAU * 2.0) * 0.035)
+				var sc := sin(ph * PI) * 1.15
+				ch.scale = base_b * maxf(0.28, sc)
 
 ## Аккуратный лоток с низким передним бортиком и гранулами
 static func litter_tray() -> Node3D:

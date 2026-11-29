@@ -34,6 +34,7 @@ var _feather_target := Vector3.ZERO
 var _feather_visible := false
 var _feather_t := 0.0
 var _hammock_sag := {}
+var _bottle_drinkers := {}
 var _secret_books: Array = []
 var _secret_bloom_root: Node3D
 var _secret_drawer: Node3D
@@ -533,7 +534,7 @@ func _build_layout() -> void:
 			_e("fw%d" % (i - 1), "fw%d" % i)
 	_n("door", Vector3(0.0, 0, 1.35)); _e("door", "fw2")
 	_n("bowl", Vector3(2.45, 0, 1.30)); _e("bowl", "fw3"); _e("bowl", "fw4")
-	_n("drink", Vector3(4.85, 0, 0.55)); _e("drink", "fw4")
+	_n("drink", Vector3(4.84, 0, 0.55)); _e("drink", "fw4")
 	_n("litter", Vector3(4.45, 0.2, -1.45)); _e("litter", "fw4")
 	_slot("f1", Vector3(-4.2, 0, -1.5), "floor", Vector3(0.3, 0, 1.1), ["fw0", "fw1"], "cage", Vector2(3.1, 2.3))
 	_slot("f2", Vector3(-4.2, 0, 1.55), "floor", Vector3(0.3, 0, -1.1), ["fw0", "fw1"], "cage", Vector2(3.1, 2.3))
@@ -644,11 +645,13 @@ func edge_type(a: String, b: String) -> String:
 			return e.type
 	return "walk"
 
+const CLIMB_ONLY_NODES := ["h1e", "h2e", "h3e", "w1e", "lw0", "rw0", "w1b", "aw", "bw"]
+
 func nearest_node(p: Vector3, area := "cage") -> String:
 	var best := ""
 	var bd := 1e9
 	for id in nodes:
-		if node_area[id] != area or id.begins_with("s_"):
+		if node_area[id] != area or id.begins_with("s_") or id in CLIMB_ONLY_NODES:
 			continue
 		var d: float = nodes[id].distance_to(p)
 		if d < bd:
@@ -657,8 +660,30 @@ func nearest_node(p: Vector3, area := "cage") -> String:
 	return best
 
 func random_node(area := "cage") -> String:
-	var ids := nodes.keys().filter(func(k): return node_area[k] == area and not k.begins_with("s_") and not k in ["litter"])
+	# НИКОГДА не выбираем промежуточные узлы лазания по прутьям (h1e/h2e/w1e/h3e) как конечную цель — крыска НЕ будет висеть в воздухе!
+	var ids := nodes.keys().filter(func(k):
+		return node_area[k] == area and not k.begins_with("s_") and not (k in ["litter"]) and not (k in CLIMB_ONLY_NODES))
 	return ids[Game.rng.randi() % ids.size()] if not ids.is_empty() else ""
+
+## Проверяет, есть ли под позицией крыски реальная твёрдая опора (пол клетки, полка 2-го/3-го этажа или пол манежа)
+func is_supported_pos(p: Vector3, area := "cage") -> bool:
+	if p.y <= 0.22:
+		return true
+	if area != "cage":
+		return false
+	if level >= 2 and absf(p.y - 3.6) <= 0.35 and p.x >= -HALF_X and p.x <= -1.9 and absf(p.z) <= HALF_Z:
+		return true
+	if level >= 3 and absf(p.y - 6.8) <= 0.35 and p.x >= 1.9 and p.x <= HALF_X and absf(p.z) <= HALF_Z:
+		return true
+	if level >= 3 and absf(p.y - 10.0) <= 0.35 and p.x >= -HALF_X and p.x <= -1.9 and absf(p.z) <= HALF_Z:
+		return true
+	return false
+
+func set_bottle_drinking(rat_id: int, active: bool) -> void:
+	if active:
+		_bottle_drinkers[rat_id] = true
+	else:
+		_bottle_drinkers.erase(rat_id)
 
 func slot_item(slot_id: String) -> String:
 	var s: Dictionary = slots.get(slot_id, {})
@@ -850,7 +875,7 @@ func _build_cage() -> void:
 		cage_root.add_child(hop)
 
 	var bt := Items3D.bottle()
-	bt.position = Vector3(HALF_X + 0.40, 0.15, 0.55)
+	bt.position = Vector3(HALF_X + 0.40, 0.36, 0.55)
 	if Game.has_cage_upgrade("eco_bottle"):
 		bt.scale = Vector3(1.16, 1.15, 1.16)
 		Items3D.cyl(bt, 0.37, 0.37, 0.22, Items3D.mat(Color(0.84, 0.68, 0.32), 0.28, "metal"), Vector3(0, 1.48, 0), Vector3.ZERO, 20)
@@ -1135,6 +1160,9 @@ func _process(delta: float) -> void:
 				for cm in n.get_meta("hammock_cloths"):
 					if is_instance_valid(cm):
 						cm.scale.y = lerpf(cm.scale.y, tgt_s, 1.0 - exp(-5.5 * dt))
+	# Анимация капельки на носике и поднимающихся пузырьков в поилке во время питья!
+	if fixed.has("bottle") and is_instance_valid(fixed.bottle) and not Game.state.is_empty():
+		Items3D.animate_bottle_drinking(fixed.bottle, not _bottle_drinkers.is_empty(), dt, float(Game.state.cage.water.level))
 	# Анимации тайных комнатных взаимодействий
 	if _secret_lamp_t > 0.0:
 		_secret_lamp_t = maxf(0.0, _secret_lamp_t - dt)

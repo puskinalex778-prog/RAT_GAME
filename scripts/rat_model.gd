@@ -466,7 +466,9 @@ func set_activity_anim(act: String, speed := 1.0) -> void:
 			play_clip("Eat_Nibble", speed)
 		"walk", "wheel", "tunnel_run", "spin", "fetch", "bridge", "come":
 			play_clip("Walk_Scurry", speed)
-		"stand", "drink", "wrestle", "target", "button":
+		"drink":
+			play_clip("Drink_Bottle", speed)
+		"stand", "wrestle", "target", "button":
 			play_clip("Rear_Beg", speed)
 		"groom_face", "groom_body", "groom_other":
 			play_clip("Groom_Face", speed)
@@ -528,7 +530,7 @@ func _update_tail(delta: float) -> void:
 	_tail_pts[0] = root_world
 
 	var is_walking := current_clip == "Walk_Scurry" or horiz_spd > 0.22
-	var is_rearing := current_clip == "Rear_Beg"
+	var is_rearing := current_clip in ["Rear_Beg", "Drink_Bottle"]
 	var is_loaf := current_clip == "Sleep_Loaf"
 
 	# Редкие живые движения кончика хвоста в покое (как у настоящей крыски!)

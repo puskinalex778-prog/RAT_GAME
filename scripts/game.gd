@@ -22,6 +22,7 @@ var rng := RandomNumberGenerator.new()
 var time_offset := 0.0 # для тестов: сдвиг «текущего» времени
 var _sim_acc := 0.0
 var _save_acc := 0.0
+var session_play_s := 0.0
 var _was_loaded_from_backup := false
 var autosave_enabled := true
 
@@ -38,6 +39,7 @@ func now() -> float:
 #  Новое состояние
 # =====================================================================
 func new_state() -> Dictionary:
+	return_summary.clear()
 	var s := {
 		"version": SAVE_VERSION, "created": now(), "last_time": now(), "coins": 100,
 		"rats": [], "next_id": 1, "memorials": [],
@@ -70,6 +72,7 @@ func new_state() -> Dictionary:
 		"settings": {"music": 0.6, "sfx": 0.8, "voice": 0.9, "voice_comments": true, "vibration": true, "reduced_motion": false, "quality": 1, "fps60": true,
 			"comfort": true, "breeding": false, "aging": true, "death": false, "lifespan_hours": 720.0, "creative": false, "hints": true, "photo_ui": false, "interactive_care": true, "day_cycle": "realtime"},
 		"intro_done": false,
+		"tutorial_done": false,
 	}
 	state = s
 	add_rat(make_rat("white_stripe", "m", "Тимма", "curious", 6.0))
@@ -781,6 +784,8 @@ func vet_visit(r: Dictionary) -> String:
 func _process(delta: float) -> void:
 	if state.is_empty():
 		return
+	if bool(state.get("intro_done", false)):
+		session_play_s += delta
 	_sim_acc += delta
 	_save_acc += delta
 	if _sim_acc >= 1.0:
@@ -1219,12 +1224,15 @@ func check_pigeon_visit() -> Dictionary:
 		pv.visits_today = 0
 		pv.max_today = 1 if (hash("pigeon_cnt_" + today) % 3 == 0) else 2
 		pv.active_until = 0.0
-		# Первый визит дня прилетает скоро (через 20 сек после входа), чтобы игрок увидел гостя!
-		pv.next_at = t + 20.0
+		# Голубь прилетает не раньше чем через 15–20 минут активной игры!
+		pv.next_at = t + rng.randf_range(900.0, 1200.0)
 		pv.mode = absi(hash("pigeon_mode_" + today)) % 4
 		pv.fed = false
 	if float(pv.active_until) > t:
 		return {"active": true, "mode": int(pv.mode), "fed": bool(pv.fed)}
+	# Жёсткий порог: минимум 15 минут (900 сек) реальной игровой сессии до визита голубя!
+	if session_play_s < 900.0:
+		return {"active": false, "mode": int(pv.mode)}
 	if int(pv.visits_today) < int(pv.max_today) and t >= float(pv.next_at):
 		pv.visits_today = int(pv.visits_today) + 1
 		# Голубь гостит случайное время, но не дольше 1 минуты (24–56 сек)!

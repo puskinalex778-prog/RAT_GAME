@@ -203,6 +203,14 @@ func _process(delta: float) -> void:
 				_choose_utility_action()
 
 	_separate_from_peers(dt)
+	# Жёсткий инвариант физики: крыска НИКОГДА не может стоять/сидеть в воздухе без опоры!
+	if not moving and controlled == "" and spot == "" and not world.is_supported_pos(global_position, area()):
+		var safe_node := world.nearest_node(Vector3(global_position.x, 0.0, global_position.z), area())
+		if safe_node != "" and go_to(safe_node, {"type": "explore"}):
+			pass
+		else:
+			global_position.y = 0.0
+			pitch = 0.0
 	if model:
 		model.is_climbing = (moving and seg_type == "climb") or absf(pitch) > 0.65
 	_orient(dt)
@@ -497,10 +505,10 @@ func _choose_utility_action() -> void:
 			go_to("drink", {"type": "drink"})
 		})
 
-	# 4. Уход за собой: умывание мордочки и вычёсывание шубки на боку
-	options.append({"w": 1.7 + 0.5 * float(pers.cozy), "fn": func():
-		var kind := "groom_face" if Game.rng.randf() < 0.58 else "groom_body"
-		_set_activity(kind, Game.rng.randf_range(3.2, 5.8))
+	# 4. Уход за собой: умывание мордочки, макушки и ушек двумя передними лапками
+	options.append({"w": 1.85 + 0.5 * float(pers.cozy), "fn": func():
+		var kind := "groom_face" if Game.rng.randf() < 0.72 else "groom_body"
+		_set_activity(kind, Game.rng.randf_range(3.8, 6.4))
 	})
 
 	# 5. Стойка на задних лапках и любопытное обнюхивание воздуха
@@ -626,9 +634,11 @@ func _arrive() -> void:
 				_set_activity("sniff", 2.0)
 		"drink":
 			Game.rat_drink(data)
-			face_point(Vector3(6.2, global_position.y, global_position.z))
-			_set_activity("drink", Game.rng.randf_range(3.0, 4.8))
-			Sfx.play("water", 1.2)
+			global_position = Vector3(4.56, 0.0, 0.55)
+			face_point(Vector3(6.40, 0.0, 0.55))
+			world.set_bottle_drinking(int(data.id), true)
+			_set_activity("drink", Game.rng.randf_range(3.6, 5.4))
+			Sfx.play("water", 1.18)
 		"sleep_hammock":
 			var sid: String = goal.get("slot", "")
 			if world.slots.has(sid):
@@ -770,24 +780,35 @@ func _set_activity(act: String, dur: float, extra: Dictionary = {}) -> void:
 	act_data = extra
 
 func _finish_activity() -> void:
+	if activity == "drink":
+		world.set_bottle_drinking(int(data.id), false)
 	if activity in ["eat", "hand_treat", "fetch"]:
 		model.drop_held()
 	if _partner and is_instance_valid(_partner):
 		_partner._partner = null
 		_partner = null
+	var need_descend := false
 	if spot != "" and world.slots.has(spot) and is_sleeping():
 		var old_spot := spot
-		# Плавно спускаемся с гамака на точку доступа и возвращаем провис гамака если пуст
+		var stype := str(world.slots[spot].type)
 		var acc: String = world.slots[spot].acc
 		if world.nodes.has(acc):
 			global_position = world.nodes[acc]
+			cur_node = acc
 		model.set_blob(true)
 		spot = ""
 		if _slot_occupants(old_spot) == 0:
 			world.set_hammock_sag(old_spot, false)
+		if stype in ["hang", "wall"] and global_position.y > 0.25:
+			need_descend = true
 	spot = ""
 	activity = "idle"
 	model.walk_rate = 0.0
+	if need_descend:
+		# Сразу после пробуждения в гамаке крыска спускается по прутьям вниз на полку/пол, а не висит в воздухе!
+		var safe_n := world.nearest_node(Vector3(global_position.x, 0.0, global_position.z), area())
+		if safe_n != "":
+			go_to(safe_n, {"type": "explore"})
 
 func _act_process(dt: float) -> void:
 	match activity:

@@ -75,6 +75,13 @@ func _ready() -> void:
 		hud.start_intro()
 	elif not Game.return_summary.is_empty():
 		hud.show_summary()
+	elif not bool(Game.state.get("tutorial_done", false)) and hud.tutorial:
+		call_deferred("_start_guided_tutorial")
+
+func _start_guided_tutorial() -> void:
+	if hud and hud.tutorial and bool(Game.state.intro_done) and not bool(Game.state.get("tutorial_done", false)):
+		select_rat(null)
+		hud.tutorial.start(0)
 
 # ---------------------------------------------------------------------
 func spawn_rats() -> void:
@@ -142,6 +149,8 @@ func select_rat(r: Rat) -> void:
 			world.show_feather(Vector3.ZERO, false)
 	if hud:
 		hud.on_selection()
+		if r and hud.tutorial:
+			hud.tutorial.notify_action("select_rat")
 
 func follow_selected(level := false) -> void:
 	if selected:
@@ -374,6 +383,8 @@ func _try_pet_rat(r: Rat, pos: Vector2, amount: float) -> bool:
 		_pet_emoji_acc = 0.0
 		r.spawn_pet_emoji()
 		Sfx.play("squeak", 1.15 + Game.rng.randf() * 0.25)
+		if hud and hud.tutorial:
+			hud.tutorial.notify_action("pet_rat")
 	if _pet_acc > 135.0:
 		_pet_acc = 0.0
 		var msg := r.cmd_pet(1.0)
@@ -648,13 +659,18 @@ func _finish_arrival_cutscene() -> void:
 		r.act_dur = 2.0
 		r.act_t = 0.0
 		r.model.play_clip("Idle_Sniff", 1.0)
-		select_rat(r)
+		if bool(Game.state.get("tutorial_done", false)):
+			select_rat(r)
+		else:
+			select_rat(null)
 	rig.reset_view()
 	if hud:
 		hud.show_cutscene_ui(false)
 		if r and is_instance_valid(r):
 			hud.toast("Добро пожаловать домой, %s!" % r.display_name(), "rat")
 		hud.refresh_soft()
+		if not bool(Game.state.get("tutorial_done", false)) and hud.tutorial:
+			hud.tutorial.start(0)
 
 func _process(delta: float) -> void:
 	if _plaque_tap_t > 0.0:
