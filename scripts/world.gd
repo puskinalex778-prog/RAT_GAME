@@ -958,6 +958,15 @@ func refresh_state_visuals() -> void:
 		ch.queue_free()
 	for i in mini(int(c.leftovers), 5):
 		Items3D.sph(leftovers_root, Vector3(0.09, 0.055, 0.09), Items3D.mat(Color(0.56, 0.48, 0.28)), Vector3(i * 0.26 - 0.52, 0.055, 0))
+	# Отображаем уютный тайничок из бумажек/веточек/вкусняшек внутри деревянного домика!
+	var st_n := int(c.get("stash_count", 0))
+	for sid in item_nodes:
+		var node: Node3D = item_nodes[sid]
+		if is_instance_valid(node):
+			var sp := node.get_node_or_null("StashPile")
+			if sp:
+				for ci in sp.get_child_count():
+					sp.get_child(ci).visible = (ci < st_n)
 
 func spin(slot_id: String, delta: float) -> void:
 	if _spinners.has(slot_id):

@@ -620,6 +620,7 @@ func confirm_exit() -> void:
 #  1. Приветствие, визуальный выбор крыски из зоомагазина и кат-сцена
 # =====================================================================
 func start_intro() -> void:
+	Sfx.play_voice_once("intro_welcome")
 	var body := _open_modal("Добро пожаловать домой!", Vector2(720, 340), false)
 	body.add_child(UI.lbl("В твоей уютной комнате на комоде уже стоит просторная клетка с домиком, гамаком, миской и свежей водичкой.", 22, UI.BROWN, true, false))
 	body.add_child(UI.lbl("Давай заглянем в зоомагазин и выберем твою первую крыску!", 22, UI.SAGE_D, true, true))
@@ -630,6 +631,7 @@ func start_intro() -> void:
 	body.add_child(row)
 
 func _show_intro_customizer() -> void:
+	Sfx.play_voice_once("intro_choose_rat")
 	var body := _open_modal("Зоомагазин — выбери свою первую крыску", Vector2(980, 600), false)
 	_build_customizer_controls(body, func():
 		var rats := Game.live_rats()
@@ -968,6 +970,33 @@ func open_card(r: Rat) -> void:
 	sc.add_child(sv)
 	left.add_child(sc)
 
+	# Быстрая примерка купленных 3D-нарядов прямо из карточки питомца!
+	var owned_acc: Array = Game.state.get("owned_accessories", [])
+	var acc_card := UI.card(Color(1, 1, 1, 0.78), 8)
+	var av := UI.vb(5)
+	av.add_child(UI.lbl("3D-наряд питомца:", 16, UI.BROWN, false, true))
+	var arow := HFlowContainer.new()
+	arow.add_theme_constant_override("h_separation", 6)
+	arow.add_theme_constant_override("v_separation", 6)
+	var cur_acc: String = str(d.app.get("accessory", ""))
+	arow.add_child(UI.btn("Без наряда", "", func():
+		Game.equip_accessory(d, "")
+		main.refresh_rat_model(int(d.id))
+		open_card(r), "primary" if cur_acc == "" else "secondary", 36))
+	for aid in owned_acc:
+		if not Data.ACCESSORIES.has(aid):
+			continue
+		var akey: String = str(aid)
+		arow.add_child(UI.btn(str(Data.ACCESSORIES[akey].name), "", func():
+			Game.equip_accessory(d, akey)
+			main.refresh_rat_model(int(d.id))
+			open_card(r), "primary" if cur_acc == akey else "secondary", 36))
+	if owned_acc.is_empty():
+		arow.add_child(UI.btn("Выбрать наряд в магазине →", "", func(): open_shop("accessories"), "accent", 36))
+	av.add_child(arow)
+	acc_card.add_child(av)
+	left.add_child(acc_card)
+
 	var acts := UI.hb(8)
 	var train_b := UI.btn("Обучить трюку", "icons/training_target", func(): open_training(r), "primary", 48)
 	train_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1010,6 +1039,18 @@ func open_card(r: Rat) -> void:
 	tc.add_child(tv)
 	right.add_child(tc)
 
+	# Дневник крыски — тёплая лента реальных событий и достижений питомца!
+	var diary_arr: Array = d.get("diary", [])
+	if not diary_arr.is_empty():
+		var dc := UI.card(Color(1, 1, 1, 0.76), 8)
+		var dv := UI.vb(3)
+		dv.add_child(UI.lbl("Дневник крыски 📖:", 16, UI.SAGE_D, false, true))
+		var from_i := maxi(0, diary_arr.size() - 4)
+		for di in range(diary_arr.size() - 1, from_i - 1, -1):
+			dv.add_child(UI.lbl("• " + str(diary_arr[di]), 14))
+		dc.add_child(dv)
+		right.add_child(dc)
+
 	if bool(Game.setting("breeding")) or str(d.get("born_note", "")) != "":
 		var pc := UI.card(Color(1, 1, 1, 0.72), 8)
 		var pv := UI.vb(2)
@@ -1047,6 +1088,7 @@ func open_pets_list() -> void:
 #  4. Магазин (все 9 разделов + Центр знакомства)
 # =====================================================================
 func open_shop(tab := "food") -> void:
+	Sfx.play_voice_once("tut_shop")
 	var sz := Vector2(990, 615) if tab == "adopt" else Vector2(900, 590)
 	var body := _open_modal("Магазин • %d монет" % int(Game.state.coins), sz)
 	var tabs_sb := UI.scroll_box(true)
@@ -1066,6 +1108,28 @@ func open_shop(tab := "food") -> void:
 			_shop_row(body, f.name, "%s (Есть: %d)" % [f.desc, have], f.icon, int(f.price), "Купить ×%d" % int(f.pack), func():
 				if Game.buy_food(key):
 					open_shop("food"))
+	elif tab == "accessories":
+		var target_r: Rat = main.selected if (main.selected and is_instance_valid(main.selected)) else (main.rat_nodes()[0] if not main.rat_nodes().is_empty() else null)
+		var rname_s := target_r.display_name() if target_r else "крыски"
+		body.add_child(UI.lbl("3D-наряды и аксессуары для %s (видны прямо в клетке, на фото и в мини-играх!):" % rname_s, 19, UI.SAGE_D, true, true))
+		var owned_a: Array = Game.state.get("owned_accessories", [])
+		var cur_a := str(target_r.data.app.get("accessory", "")) if target_r else ""
+		for aid in ["bow", "sprout", "bandana", "party_hat", "crown"]:
+			var ad: Dictionary = Data.ACCESSORIES[aid]
+			var akey: String = aid
+			var owned := akey in owned_a
+			var active := (cur_a == akey)
+			var bt := "Снять" if active else ("Надеть" if owned else "Купить")
+			_shop_swatch_row(body, str(ad.name), str(ad.desc), ad.col, ad.col.lightened(0.25), 0 if owned else int(ad.price), bt, active, func():
+				if not owned:
+					if not Game.buy_accessory(akey):
+						return
+					toast("Куплен 3D-наряд: %s!" % str(ad.name))
+				if target_r and is_instance_valid(target_r):
+					Game.equip_accessory(target_r.data, "" if active else akey)
+					main.refresh_rat_model(int(target_r.data.id))
+					toast("%s: %s" % [target_r.display_name(), "наряд снят" if active else ("надет «%s»!" % str(ad.name))])
+				open_shop("accessories"))
 	elif tab == "themes":
 		for th_id in Data.THEMES:
 			var th_d: Dictionary = Data.THEMES[th_id]
@@ -1164,6 +1228,7 @@ func _shop_swatch_row(body: VBoxContainer, title: String, desc: String, c1: Colo
 
 ## Окно состояния клетки (открывается по кнопке с иконкой клетки слева сверху!)
 func open_cage_status() -> void:
+	Sfx.play_voice_once("tut_cage")
 	var body := _open_modal("Состояние клетки", Vector2(780, 560))
 	var b: Dictionary = Game.state.cage.bowl
 	var w: Dictionary = Game.state.cage.water
@@ -1266,6 +1331,7 @@ func _shop_row(body: VBoxContainer, title: String, desc: String, icon_p: String,
 #  5. Интерактивный уход: кормление из инвентаря, долив поилки и уборка
 # =====================================================================
 func open_care() -> void:
+	Sfx.play_voice_once("tut_care")
 	var body := _open_modal("Уход за клеткой и питомцами", Vector2(820, 580))
 	var b: Dictionary = Game.state.cage.bowl
 	var w: Dictionary = Game.state.cage.water
@@ -1337,6 +1403,7 @@ func open_care() -> void:
 #  6. Дрессировка трюков (с 3D-реквизитом)
 # =====================================================================
 func open_training(r: Rat) -> void:
+	Sfx.play_voice_once("tut_tricks")
 	main.begin_session(r)
 	var body := _open_modal("Интерактивные тренировки: " + r.display_name(), Vector2(820, 560), false)
 	body.add_child(UI.lbl("Выбери трюк — каждая тренировка интерактивна! Угощений в запасе: %d шт." % int(Game.state.food.get("treat", 0)), 18, UI.SAGE_D, true, true))
@@ -1550,12 +1617,18 @@ func open_settings() -> void:
 	var snd_row := UI.hb(10)
 	var mus_on := float(Game.setting("music")) > 0.05
 	var sfx_on := float(Game.setting("sfx")) > 0.05
+	var vox_on := float(Game.setting("voice") if Game.setting("voice") != null else 0.9) > 0.05
 	snd_row.add_child(UI.btn("Музыка: " + ("Вкл" if mus_on else "Выкл"), "", func():
 		Game.set_setting("music", 0.0 if mus_on else 0.6)
 		open_settings(), "primary" if mus_on else "secondary", 50))
 	snd_row.add_child(UI.btn("Звуки: " + ("Вкл" if sfx_on else "Выкл"), "", func():
 		Game.set_setting("sfx", 0.0 if sfx_on else 0.8)
 		open_settings(), "primary" if sfx_on else "secondary", 50))
+	snd_row.add_child(UI.btn("Озвучка: " + ("Вкл" if vox_on else "Выкл"), "", func():
+		Game.set_setting("voice", 0.0 if vox_on else 0.9)
+		if vox_on:
+			Sfx.stop_voice()
+		open_settings(), "primary" if vox_on else "secondary", 50))
 	body.add_child(snd_row)
 
 	var foot := UI.hb(10)
@@ -1617,6 +1690,8 @@ func enter_photo_mode(on: bool) -> void:
 	on_selection()
 
 func enter_decor_mode(on: bool) -> void:
+	if on:
+		Sfx.play_voice_once("tut_decor")
 	main.enter_decor(on)
 	hud_box.visible = not on
 	decor_ui.visible = on

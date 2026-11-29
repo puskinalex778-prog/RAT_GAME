@@ -134,6 +134,8 @@ func select_rat(r: Rat) -> void:
 	if r:
 		r.select(true)
 		Sfx.play("squeak", 1.0 + Game.rng.randf() * 0.3)
+		if bool(Game.state.intro_done):
+			Sfx.play_voice_once("tut_pet_rat")
 	elif play_mode:
 		play_mode = false
 		if world:
@@ -259,6 +261,7 @@ func _tap(pos: Vector2) -> void:
 			var msg := world.pigeon.trigger_happy_dance()
 			var bonus := Game.reward_pigeon_visit()
 			Sfx.play("sparkle" if bonus else "pop")
+			Sfx.play_voice("pigeon_visit", false)
 			hud.toast(msg + (" +10 монет!" if bonus else ""))
 			hud.refresh_soft()
 			return
@@ -618,6 +621,7 @@ func play_arrival_cutscene(r: Rat = null) -> void:
 	rig.t_pitch = 0.36
 
 	if hud:
+		Sfx.play_voice_once("intro_arrival")
 		hud.show_cutscene_ui(true, "Приносим %s домой из зоомагазина в картонном домике..." % r.display_name())
 
 func skip_arrival_cutscene() -> void:

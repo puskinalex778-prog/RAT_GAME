@@ -52,20 +52,22 @@ func new_state() -> Dictionary:
 			"water": {"level": 60.0, "fresh": 55.0},
 			"clean": {"litter": 85.0, "tray": 80.0, "bowls": 70.0, "shelves": 90.0, "hammock": 85.0, "pen": 100.0},
 			"leftovers": 0,
+			"stash_count": 0,
 		},
 		"placed": {"f1": {"item": "wood_house", "color": 0, "rot": 0}, "h1": {"item": "hammock", "color": 0, "rot": 0},
 			"f3": {"item": "chew_sticks", "color": 0, "rot": 0}, "f2": {"item": "nesting_paper", "color": 0, "rot": 0}},
 		"inventory": {"sleeping_pouch": 1},
+		"owned_accessories": [],
 		"food": {"pellets": 6, "veg": 4, "fruit": 3, "seeds": 4, "drops": 3, "treat": 8, "bedding": 4},
 		"theme": "scandi", "owned_themes": ["scandi"], "playpen": false, "pen_safe": false,
 		"quests": {}, "ach": {}, "flags": {},
 		"daily": {"date": "", "streak": 0, "claimed_bonus": false, "quests": []},
 		"pigeon_visit": {"date": "", "visits_today": 0, "max_today": 2, "active_until": 0.0, "next_at": 0.0, "mode": 0, "fed": false},
-		"minigames": {"runner": {"best": 0, "plays": 0}, "maze": {"best": 0, "plays": 0}, "memory": {"best": 0, "plays": 0}, "pigeon": {"best": 0, "plays": 0}},
+		"minigames": {"runner": {"best": 0, "plays": 0}, "maze": {"best": 0, "plays": 0}, "memory": {"best": 0, "plays": 0}, "pigeon": {"best": 0, "plays": 0}, "shells": {"best": 0, "plays": 0}},
 		"counters": {"pets": 0, "photos": 0, "tricks": 0, "cleans": 0, "days": 0, "best_bond": 0, "max_trust": 0, "games": 0},
 		"days_seen": [], "coin_cd": {}, "treat_log": [], "clean_log": [],
 		"album": [],
-		"settings": {"music": 0.6, "sfx": 0.8, "vibration": true, "reduced_motion": false, "quality": 1, "fps60": true,
+		"settings": {"music": 0.6, "sfx": 0.8, "voice": 0.9, "vibration": true, "reduced_motion": false, "quality": 1, "fps60": true,
 			"comfort": true, "breeding": false, "aging": true, "death": false, "lifespan_hours": 720.0, "creative": false, "hints": true, "photo_ui": false, "interactive_care": true, "day_cycle": "realtime"},
 		"intro_done": false,
 	}
@@ -83,6 +85,7 @@ func make_rat(coat_id: String, sex: String, rname: String, personality := "", ag
 		"energy": 70.0 + rng.randf() * 25.0, "stress": 5.0, "variety": 40.0, "relations": {}, "fav_toy": "", "toy_counts": {},
 		"tricks": {}, "parents": [], "alive": true, "loc": "cage", "pregnant_at": 0.0, "litter_cd": 0.0, "pets_count": 0,
 		"sick": false, "born_note": "", "fav_spot": "", "adopted_at": now(),
+		"diary": ["Переехал(а) в свой уютный новый домик!"],
 	}
 
 func add_rat(r: Dictionary) -> Dictionary:
@@ -187,10 +190,56 @@ func apply_settings() -> void:
 	Engine.max_fps = 60 if state.settings.fps60 else 30
 	var mb := AudioServer.get_bus_index("Music")
 	var sb := AudioServer.get_bus_index("SFX")
+	var vb := AudioServer.get_bus_index("Voice")
 	if mb >= 0:
 		AudioServer.set_bus_volume_db(mb, linear_to_db(maxf(0.0001, float(state.settings.music))))
 	if sb >= 0:
 		AudioServer.set_bus_volume_db(sb, linear_to_db(maxf(0.0001, float(state.settings.sfx))))
+	if vb >= 0:
+		AudioServer.set_bus_volume_db(vb, linear_to_db(maxf(0.0001, float(state.settings.get("voice", 0.9)))))
+
+func buy_accessory(acc_id: String) -> bool:
+	if not Data.ACCESSORIES.has(acc_id):
+		return false
+	var owned: Array = state.get("owned_accessories", [])
+	if acc_id in owned:
+		return true
+	if not spend(int(Data.ACCESSORIES[acc_id].price)):
+		return false
+	owned.append(acc_id)
+	state["owned_accessories"] = owned
+	Sfx.play("sparkle")
+	changed.emit()
+	save_game()
+	return true
+
+func equip_accessory(r: Dictionary, acc_id: String) -> void:
+	if acc_id != "" and not (acc_id in state.get("owned_accessories", [])):
+		return
+	r.app["accessory"] = acc_id
+	if acc_id != "" and Data.ACCESSORIES.has(acc_id):
+		add_diary_entry(r, "Примерил(а) наряд «%s»!" % str(Data.ACCESSORIES[acc_id].name))
+	Sfx.play("pop", 1.15)
+	changed.emit()
+	save_game()
+
+func add_diary_entry(r: Dictionary, text: String) -> void:
+	if text == "":
+		return
+	if not r.has("diary") or typeof(r.diary) != TYPE_ARRAY:
+		r["diary"] = []
+	var d: Array = r.diary
+	if not d.is_empty() and str(d[d.size() - 1]) == text:
+		return
+	d.append(text)
+	if d.size() > 14:
+		d.remove_at(0)
+
+func add_stash_item(kind: String) -> void:
+	state.cage["stash_count"] = mini(12, int(state.cage.get("stash_count", 0)) + 1)
+	if kind != "":
+		set_flag("hoarded")
+	changed.emit()
 
 func comfort_mode() -> bool:
 	return bool(state.settings.comfort)
@@ -1274,6 +1323,8 @@ func _migrate(s: Dictionary) -> Dictionary:
 		r.id = int(r.id)
 		if not Data.PERSONALITIES.has(str(r.get("personality", ""))):
 			r.personality = "curious"
+		if not r.has("diary") or typeof(r.diary) != TYPE_ARRAY:
+			r["diary"] = ["Освоился в уютном домике!"]
 	return s
 
 func new_state_template() -> Dictionary:

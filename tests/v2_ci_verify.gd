@@ -285,6 +285,28 @@ func _run() -> void:
 	w.call("trigger_drawer_secret")
 	w.call("_process", 0.2)
 
+	# v2.9 проверки: Напёрстки (3D), 3D-наряды, дневник, тайник в домике, спрыгивание с прутьев, движок озвучки Voice
+	_req(AudioServer.get_bus_index("Voice") >= 0, "Voice audio bus missing")
+	_req(not Sfx.call("play_voice", "nonexistent_voice_clip"), "play_voice should return false for missing clip")
+	_req(Game.call("buy_accessory", "crown"), "buy_accessory('crown') failed")
+	Game.call("equip_accessory", r0, "crown")
+	main.call("refresh_rat_model", int(r0.id))
+	var acc_n: Node = r_node.get("model").get("acc_node")
+	_req(acc_n != null and is_instance_valid(acc_n), "3D accessory node not built on rat head")
+	Game.call("add_stash_item", "paper")
+	Game.call("add_diary_entry", r0, "Тестовая запись дневника")
+	_req((r0.get("diary", []) as Array).size() >= 2, "rat diary entry not saved")
+	var mg_cls2 := load("res://scripts/ui/minigames.gd")
+	mg_cls2.call("open_shells", hud_n)
+	await process_frame
+	hud_n.call("_close_modal")
+	hud_n.call("open_shop", "accessories")
+	await process_frame
+	hud_n.call("_close_modal")
+	hud_n.call("open_card", r_node)
+	await process_frame
+	hud_n.call("_close_modal")
+
 	_req(Game.call("save_game"), "save_game failed")
 
 	main.queue_free()

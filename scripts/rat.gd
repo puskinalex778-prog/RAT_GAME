@@ -349,15 +349,28 @@ func _move(dt: float) -> void:
 	# Мягкое сглаживание на последнем сегменте
 	var smooth_t := t if not path.is_empty() else (t * t * (3.0 - 2.0 * t) * 0.45 + t * 0.55)
 	var p := seg_from.lerp(seg_to, smooth_t)
-	if seg_type == "hop":
-		p.y += sin(t * PI) * 0.72
-	global_position = p
-
 	var d := seg_to - seg_from
 	var flat := Vector2(d.x, d.z)
+	if seg_type == "hop":
+		p.y += sin(t * PI) * 0.72
+	elif seg_type == "climb" and d.y < -0.25 and t > 0.64:
+		# Спускаясь по прутьям вниз, перед самым низом крыска спрыгивает в клетку на лапки — голова не проваливается под пол!
+		var ju := clampf((t - 0.64) / 0.36, 0.0, 1.0)
+		var inward := -signf(seg_from.x) * 0.92
+		p.x += inward * sin(ju * PI * 0.65)
+		p.y = maxf(seg_to.y, p.y + sin(ju * PI) * 0.52)
+	global_position = p
+
 	if seg_type == "climb":
 		yaw = PI / 2.0 if seg_to.x < 0.0 else -PI / 2.0
-		pitch = 1.25 if d.y > 0.0 else -1.15
+		if d.y > 0.0:
+			pitch = 1.25
+		else:
+			# Плавно выравниваемся горизонтально перед прыжком на пол!
+			pitch = lerpf(-1.12, 0.0, smoothstep(0.52, 0.78, t))
+			if t > 0.64:
+				var ju2 := clampf((t - 0.64) / 0.36, 0.0, 1.0)
+				yaw = lerp_angle(yaw, -yaw, ju2 * 0.55)
 	else:
 		if flat.length() > 0.02:
 			var desired_yaw := atan2(-d.x, -d.z)
@@ -491,13 +504,21 @@ func _choose_utility_action() -> void:
 		_set_activity(kind, Game.rng.randf_range(2.6, 4.8))
 	})
 
-	# 6. Перенос бумаги/салфеток в домик для гнезда
-	var papers := world.occupied_slots(ar, func(it): return it.kind == "nest")
-	if not papers.is_empty() and not hides.is_empty() and e > 30.0:
-		options.append({"w": 1.45 * (0.6 + float(pers.cozy)), "fn": func():
-			var psid: String = papers[0]
+	# 6. Утаскивание сокровищ в домик (бумажки, веточки, мячик или запасы из миски — как у настоящих крыс!)
+	var stash_srcs: Array = []
+	for psid in world.occupied_slots(ar, func(it): return it.kind == "nest"):
+		stash_srcs.append({"node": world.slots[psid].acc, "kind": "paper", "label": "бумажку для гнезда"})
+	for csid in world.occupied_slots(ar, func(it): return it.kind == "chew"):
+		stash_srcs.append({"node": world.slots[csid].acc, "kind": "stick", "label": "деревянную палочку"})
+	for bsid in world.occupied_slots(ar, func(it): return it.kind == "ball"):
+		stash_srcs.append({"node": world.slots[bsid].acc, "kind": "ball", "label": "любимый мячик"})
+	if ar == "cage" and world.nodes.has("bowl") and (int(Game.state.cage.bowl.get("seeds", 0)) > 0 or float(Game.state.cage.bowl.pellets) > 25.0):
+		stash_srcs.append({"node": "bowl", "kind": "seeds" if int(Game.state.cage.bowl.get("seeds", 0)) > 0 else "pellets", "label": "вкусный запас"})
+	if not stash_srcs.is_empty() and not hides.is_empty() and e > 28.0:
+		options.append({"w": 2.35 * (0.65 + float(pers.cozy)), "fn": func():
+			var pick: Dictionary = stash_srcs[Game.rng.randi() % stash_srcs.size()]
 			var hsid: String = hides[Game.rng.randi() % hides.size()]
-			go_to(world.slots[psid].acc, {"type": "fetch_paper", "dest_slot": hsid})
+			go_to(str(pick.node), {"type": "fetch_stash", "kind": str(pick.kind), "label": str(pick.label), "dest_slot": hsid})
 		})
 
 	# 7. Пробежка сквозь туннель
@@ -572,11 +593,18 @@ func _arrive() -> void:
 			_at_hand()
 		"hand_treat_go":
 			_at_hand()
-			var msg := Game.hand_treat(data)
-			model.hold("treat")
-			_set_activity("hand_treat", 5.2)
-			Sfx.play("crunch", 1.35)
-			say(msg)
+			_receive_treat()
+		"carry_treat_eat":
+			controlled = ""
+			var sid_t: String = goal.get("slot", "")
+			if sid_t != "" and world.slots.has(sid_t):
+				spot = sid_t
+				var sp_t: Vector3 = world.slots[sid_t].pos
+				global_position = sp_t + Vector3(0.0, 0.02, 0.25)
+			model.hold("treat", false)
+			face_point(global_position + Vector3(0.0, 0.0, 2.0))
+			_set_activity("hand_treat", 5.4)
+			Sfx.play("crunch", 1.32)
 		"call":
 			face_point(hand_point())
 			_set_activity("stand", 3.2)
@@ -620,18 +648,28 @@ func _arrive() -> void:
 				if occ > 0:
 					show_heart(2.0)
 			_set_activity("sleep", Game.rng.randf_range(10.0, 18.0), {"sleep_clip": "sleep_curl" if Game.rng.randf() < 0.58 else "sleep_loaf"})
-		"fetch_paper":
-			model.hold("paper", true)
+		"fetch_stash", "fetch_paper":
+			var st_kind: String = str(goal.get("kind", "paper"))
+			var st_lbl: String = str(goal.get("label", "бумажку для гнезда"))
+			model.hold(st_kind, true)
+			Sfx.play("pop", 1.25)
 			var dest: String = goal.get("dest_slot", "")
 			if world.slots.has(dest):
-				go_to(world.slots[dest].acc, {"type": "drop_paper", "slot": dest, "carry": true})
+				go_to(world.slots[dest].acc, {"type": "drop_stash", "kind": st_kind, "label": st_lbl, "slot": dest, "carry": true, "run": st_kind in ["seeds", "pellets"]})
 			else:
 				model.drop_held()
 				_set_activity("sniff", 2.0)
-		"drop_paper":
+		"drop_stash", "drop_paper":
+			var dk: String = str(goal.get("kind", "paper"))
+			var dl: String = str(goal.get("label", "бумажку"))
 			model.drop_held()
-			data.comfort = minf(100.0, float(data.comfort) + 4.0)
-			_set_activity("groom_face", 3.0)
+			data.comfort = minf(100.0, float(data.comfort) + 5.0)
+			Game.add_stash_item(dk)
+			Game.add_diary_entry(data, "Утащил(а) %s в свой уютный домик!" % dl)
+			if Game.rng.randf() < 0.55:
+				say_once("%s утащил(а) %s в домик — обустраивает тайничок!" % [display_name(), dl])
+				Sfx.play_voice("stash_house", false)
+			_set_activity("groom_face", 3.2)
 		"tunnel":
 			var sid: String = goal.get("slot", "")
 			if world.slots.has(sid):
@@ -861,16 +899,45 @@ func cmd_release() -> void:
 		_finish_activity()
 		act_dur = 0.0
 
+## Вручение лакомства: как настоящая крыса — иногда ест сразу в лапках, а иногда хватает в зубы и тащит в домик/уголок!
+func _receive_treat() -> String:
+	var msg := Game.hand_treat(data)
+	world.show_hand(Vector3.ZERO, false)
+	Sfx.play_voice("treat_give", false)
+	# ~52% — утаскивает лакомство во рту в домик или укромный уголок и хрумкает там!
+	var ar := area()
+	var hides := world.occupied_slots(ar, func(it): return it.kind == "hide")
+	var carry_away := Game.rng.randf() < 0.52
+	if carry_away:
+		controlled = ""
+		model.hold("treat", true)
+		Sfx.play("squeak", 1.25)
+		var dest_node := ""
+		var dest_slot := ""
+		if not hides.is_empty() and Game.rng.randf() < 0.68:
+			dest_slot = hides[Game.rng.randi() % hides.size()]
+			dest_node = world.slots[dest_slot].acc
+		else:
+			dest_node = world.random_node(ar)
+		if dest_node != "" and go_to(dest_node, {"type": "carry_treat_eat", "slot": dest_slot, "run": true}):
+			var place_s := "в домик" if dest_slot != "" else "в укромный уголок"
+			var cmsg := "%s схватил(а) вкусняшку в зубы и потащил(а) %s — там вкуснее!" % [display_name(), place_s]
+			Game.add_diary_entry(data, "Утащил(а) вкусняшку %s и с удовольствием сгрыз(ла)!" % place_s)
+			say(cmsg)
+			return cmsg
+	# Иначе ест сразу на месте, держа лакомство в передних лапках!
+	model.hold("treat", false)
+	_set_activity("hand_treat", 5.2)
+	Sfx.play("crunch", 1.35)
+	say(msg)
+	return msg
+
 func cmd_treat() -> String:
 	if int(Game.state.food.get("treat", 0)) <= 0:
 		return "Угощения закончились — купи вкусняшки в магазине!"
 	wake()
 	if near_hand():
-		var msg := Game.hand_treat(data)
-		model.hold("treat")
-		_set_activity("hand_treat", 5.2)
-		Sfx.play("crunch", 1.35)
-		return msg
+		return _receive_treat()
 	# Если далеко — крыска сразу бежит к руке за лакомством!
 	world.show_hand(hand_point())
 	controlled = "hand"
@@ -899,6 +966,14 @@ func cmd_pet(amount: float) -> String:
 		Game.vibrate(18)
 		Game.earn(2, "pet_" + str(data.id), 45.0)
 		Sfx.play("squeak", 1.05 + Game.rng.randf() * 0.2)
+		Sfx.play_voice("pet_happy", false)
+		# Настоящее «бруксение и богглинг» при высоком доверии (>= 55%)!
+		if float(data.trust) >= 55.0 and Game.rng.randf() < 0.35:
+			spawn_pet_emoji("🎵")
+			spawn_pet_emoji("♥")
+			Sfx.play("chime", 1.15)
+			Game.add_diary_entry(data, "От счастья громко хрустел(а) зубками (бруксение) на ручках!")
+			return "%s от огромного счастья тихонько хрустит зубками — настоящее крысиное бруксение! 🎵♥" % display_name()
 		var reacts := [
 			"%s сладко жмурится от ласки.",
 			"%s прижимается к руке и тихонько поскрипывает зубками!",

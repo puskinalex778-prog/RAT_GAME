@@ -246,6 +246,24 @@ static func make(item_id: String, color_idx := 0, hang_up := 3.0) -> Node3D:
 			box(root, Vector3(2.48, 0.12, 1.44), wood_dark, Vector3(0, 1.54, 0.54), Vector3(0.56, 0, 0))
 			box(root, Vector3(2.48, 0.12, 1.44), wood_dark, Vector3(0, 1.54, -0.54), Vector3(-0.56, 0, 0))
 			cyl(root, 0.08, 0.08, 2.50, wood_dark, Vector3(0, 1.90, 0), Vector3(0, 0, PI / 2), 12)
+			# Тайничок крыски внутри входа домика (растёт по мере того, как крыски утаскивают бумажки и вкусняшки!)
+			var stash := Node3D.new()
+			stash.name = "StashPile"
+			var paper_m := mat(Color(0.97, 0.95, 0.90), 0.94)
+			var twig_m := mat(Color(0.54, 0.38, 0.22), 0.85, "wood")
+			var seed_m := mat(Color(0.92, 0.72, 0.28), 0.65)
+			var pts_st := [
+				[Vector3(-0.08, 0.10, 0.62), Vector3(0.32, 0.03, 0.09), paper_m, Vector3(0.12, 0.4, 0.08)],
+				[Vector3(0.32, 0.11, 0.58), Vector3(0.28, 0.03, 0.08), paper_m, Vector3(-0.08, -0.5, 0.15)],
+				[Vector3(0.14, 0.12, 0.72), Vector3(0.26, 0.03, 0.08), paper_m, Vector3(0.15, 0.8, -0.1)],
+				[Vector3(0.02, 0.11, 0.68), Vector3(0.36, 0.05, 0.05), twig_m, Vector3(0.0, 0.35, 0.05)],
+				[Vector3(0.24, 0.12, 0.66), Vector3(0.11, 0.08, 0.11), seed_m, Vector3(0.2, 0.6, 0.1)],
+				[Vector3(-0.14, 0.12, 0.70), Vector3(0.30, 0.03, 0.09), paper_m, Vector3(-0.1, 1.1, 0.1)],
+			]
+			for sp_i in pts_st:
+				var sb := box(stash, sp_i[1], sp_i[2], sp_i[0], sp_i[3])
+				sb.visible = false
+			root.add_child(stash)
 		"sleeping_pouch":
 			var fab := mat(col, 0.94, "fabric")
 			var plush := mat(Color(0.95, 0.91, 0.84), 0.96, "fabric")

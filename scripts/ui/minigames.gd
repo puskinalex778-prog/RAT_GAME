@@ -21,6 +21,7 @@ static func _rat_colors() -> Dictionary:
 #  ХАБ МИНИ-ИГР
 # =====================================================================
 static func open_hub(hud: HUD) -> void:
+	Sfx.play_voice_once("tut_games")
 	var body := hud._open_modal("Мини-игры с крысками 🎮", Vector2(960, 590))
 	body.add_child(UI.lbl("Играй вместе с питомцами — зарабатывай монеты, повышай радость и выполняй ежедневные задания!", 18, UI.SAGE_D, true, true))
 
@@ -52,6 +53,13 @@ static func open_hub(hud: HUD) -> void:
 			"desc": "Управляй весёлым 3D-голубем! Лови падающие 3D-семечки и морковки, уклоняйся от камешков!",
 			"icon": "icons/fruit_treat",
 			"open": func(): open_pigeon_game(hud),
+		},
+		{
+			"id": "shells",
+			"title": "5. Напёрстки с крыской (3D) 🎩",
+			"desc": "Спрячь шарик под стаканчик и перемешай их — посмотрим, угадает ли твоя 3D-крыска!",
+			"icon": "icons/quests",
+			"open": func(): open_shells(hud),
 		},
 	]
 
@@ -1053,3 +1061,413 @@ static func open_pigeon_game(hud: HUD) -> void:
 		hud.toast("Танцы с голубем: +%d монет!" % coins)
 		b_left.visible = false; b_mid.visible = false; b_right.visible = false
 		again_btn.visible = true)
+
+# =====================================================================
+#  МИНИ-ИГРА 5: «НАПЁРСТКИ С КРЫСКОЙ (3D)»
+#  Игрок прячет шарик под 1 из 3 стаканчиков и перемешивает их,
+#  а настоящая 3D-крыска нюхает и РАНДОМНО выбирает стаканчик!
+# =====================================================================
+class ShellGame3DStage extends SubViewportContainer:
+	signal phase_changed(phase: String, info: String)
+	signal round_finished(rat_won: bool, rat_pick: int, ball_slot: int)
+
+	const SLOT_X := [-1.65, 0.0, 1.65]
+	var vp: SubViewport
+	var cam: Camera3D
+	var rat_holder: Node3D
+	var rat_model: RatModel
+	var cups: Array = []          # 3 Node3D стаканчика
+	var cup_slot := [0, 1, 2]     # cup_slot[cup_id] = slot (0..2)
+	var ball_node: Node3D
+	var ball_cup := 1             # под каким cup_id лежит шарик
+	var phase := "hide"           # hide / covering / shuffle / rat_think / reveal
+	var swaps_done := 0
+	var selected_slot := -1       # для ручного клика по 2 стаканчикам
+	var swap_queue: Array = []    # [[slot_a, slot_b], ...]
+	var active_swap := {}         # {ca, cb, sa, sb, t}
+	var cover_t := 0.0
+	var think_t := 0.0
+	var think_waypoints: Array = []
+	var rat_pick_slot := 1
+	var reveal_t := 0.0
+	var rat_name := "Крыска"
+	var _rat_target_x := 0.0
+	var _rat_target_z := -1.35
+	var _rat_target_yaw := PI
+	var _t := 0.0
+
+	func _init() -> void:
+		stretch = true
+		custom_minimum_size = Vector2(720, 390)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		_build_scene()
+
+	func _build_scene() -> void:
+		vp = SubViewport.new()
+		vp.own_world_3d = true
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.size = Vector2i(960, 520)
+		add_child(vp)
+
+		var we := WorldEnvironment.new()
+		var env := Environment.new()
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0.76, 0.67, 0.56)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.96, 0.90, 0.80)
+		env.ambient_light_energy = 0.48
+		we.environment = env
+		vp.add_child(we)
+
+		var dl := DirectionalLight3D.new()
+		dl.light_energy = 0.72
+		dl.rotation = Vector3(-0.78, 0.42, 0.0)
+		dl.shadow_enabled = true
+		vp.add_child(dl)
+
+		# Уютный деревянный столик + мягкий коврик + невысокая подушечка-подиум для крыски (чтобы её всегда было отлично видно!)
+		var table := Node3D.new()
+		vp.add_child(table)
+		var wood_m := Items3D.mat(Color(0.58, 0.42, 0.27), 0.72, "wood")
+		var mat_m := Items3D.mat(Color(0.28, 0.48, 0.37), 0.90, "fabric")
+		var cush_m := Items3D.mat(Color(0.92, 0.85, 0.73), 0.92, "fabric")
+		Items3D.box(table, Vector3(12.0, 0.35, 8.0), wood_m, Vector3(0.0, -0.175, -0.2))
+		Items3D.box(table, Vector3(6.4, 0.03, 2.4), mat_m, Vector3(0.0, 0.015, 0.95))
+		Items3D.box(table, Vector3(5.6, 0.28, 1.8), cush_m, Vector3(0.0, 0.14, -1.25))
+		var back_w := Items3D.box(table, Vector3(16.0, 8.0, 0.2), Items3D.mat(Color(0.72, 0.63, 0.52), 0.96), Vector3(0.0, 3.2, -3.6))
+		back_w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+		# Настоящая 3D-крыска игрока (с её окрасом, ушками, глазками и нарядом!)
+		var rats := Game.live_rats()
+		var app: Dictionary = rats[0].get("app", Data.appearance_from_coat("white_stripe")) if not rats.is_empty() else Data.appearance_from_coat("white_stripe")
+		rat_name = str(rats[0].get("name", "Тимма")) if not rats.is_empty() else "Тимма"
+		rat_holder = Node3D.new()
+		rat_holder.position = Vector3(0.0, 0.28, -1.25)
+		rat_holder.rotation.y = PI
+		vp.add_child(rat_holder)
+		rat_model = RatModel.new()
+		rat_holder.add_child(rat_model)
+		rat_model.build(app)
+		rat_model.scale = Vector3.ONE * 1.32
+		rat_model.play_clip("Idle_Sniff", 1.0, true)
+
+		# Золотистый сияющий 3D-шарик
+		ball_node = Node3D.new()
+		var gold := StandardMaterial3D.new()
+		gold.albedo_color = Color(0.98, 0.76, 0.22)
+		gold.metallic = 0.40
+		gold.roughness = 0.25
+		gold.emission_enabled = true
+		gold.emission = Color(0.98, 0.74, 0.20)
+		gold.emission_energy_multiplier = 0.35
+		Items3D.sph(ball_node, Vector3.ONE * 0.22, gold, Vector3(0.0, 0.22, 0.0))
+		vp.add_child(ball_node)
+
+		# 3 аккуратных 3D-стаканчика (невысокие, чтобы НЕ загораживать крыску позади них!)
+		var cup_cols := [Color(0.84, 0.38, 0.30), Color(0.24, 0.56, 0.44), Color(0.88, 0.66, 0.22)]
+		var cream_trim := Items3D.mat(Color(0.96, 0.93, 0.85), 0.50)
+		cups.clear()
+		for i in 3:
+			var cup := Node3D.new()
+			var cm := Items3D.mat(cup_cols[i], 0.42)
+			Items3D.cyl(cup, 0.33, 0.46, 0.68, cm, Vector3(0.0, 0.34, 0.0), Vector3.ZERO, 24)
+			Items3D.torus(cup, 0.43, 0.48, cream_trim, Vector3(0.0, 0.03, 0.0), Vector3.ZERO)
+			Items3D.torus(cup, 0.31, 0.35, cream_trim, Vector3(0.0, 0.67, 0.0), Vector3.ZERO)
+			Items3D.sph(cup, Vector3(0.09, 0.055, 0.09), cream_trim, Vector3(0.0, 0.70, 0.0))
+			cup.position = Vector3(SLOT_X[i], 0.62, 1.05)
+			vp.add_child(cup)
+			cups.append(cup)
+
+		cam = Camera3D.new()
+		cam.fov = 38.0
+		vp.add_child(cam)
+		cam.look_at_from_position(Vector3(0.0, 4.15, 6.25), Vector3(0.0, 0.55, -0.05), Vector3.UP)
+		cam.current = true
+		reset_round()
+
+	func _cup_in_slot(sl: int) -> int:
+		for ci in 3:
+			if cup_slot[ci] == sl:
+				return ci
+		return 0
+
+	func reset_round() -> void:
+		cup_slot = [0, 1, 2]
+		ball_cup = 1
+		phase = "hide"
+		swaps_done = 0
+		selected_slot = -1
+		swap_queue.clear()
+		active_swap.clear()
+		ball_node.visible = true
+		ball_node.position = Vector3(SLOT_X[1], 0.02, 1.05)
+		for ci in 3:
+			cups[ci].position = Vector3(SLOT_X[ci], 0.62, 1.05)
+		_rat_target_x = 0.0
+		_rat_target_z = -1.25
+		_rat_target_yaw = PI
+		if rat_model:
+			rat_model.play_clip("Idle_Sniff", 1.0, true)
+		phase_changed.emit("hide", "Шаг 1: Выбери, под какой стаканчик спрятать шарик (нажми на стаканчик или кнопку 1–3)!")
+
+	func place_ball_in_slot(sl: int) -> void:
+		if phase != "hide":
+			return
+		var s := clampi(sl, 0, 2)
+		ball_cup = _cup_in_slot(s)
+		ball_node.position = Vector3(SLOT_X[s], 0.02, 1.05)
+		phase = "covering"
+		cover_t = 0.0
+		Sfx.play("pop", 1.15)
+		phase_changed.emit("covering", "Накрываем шарик стаканчиками...")
+
+	func queue_swap(sa: int, sb: int) -> void:
+		if phase != "shuffle" or sa == sb:
+			return
+		swap_queue.append([clampi(sa, 0, 2), clampi(sb, 0, 2)])
+		swaps_done += 1
+		Sfx.play("swish", 1.0 + randf() * 0.15)
+
+	func auto_shuffle(n := 4) -> void:
+		if phase != "shuffle":
+			return
+		var pairs := [[0, 1], [1, 2], [0, 2]]
+		var last := -1
+		for i in n:
+			var idx := randi() % 3
+			if idx == last:
+				idx = (idx + 1) % 3
+			last = idx
+			queue_swap(pairs[idx][0], pairs[idx][1])
+
+	func start_rat_guess() -> void:
+		if phase != "shuffle":
+			return
+		if not active_swap.is_empty() or not swap_queue.is_empty():
+			return
+		phase = "rat_think"
+		think_t = 0.0
+		# Абсолютно РАНДОМНЫЙ выбор стаканчика крыской (0, 1 или 2)!
+		rat_pick_slot = randi() % 3
+		var other1 := (rat_pick_slot + 1) % 3
+		var other2 := (rat_pick_slot + 2) % 3
+		if randf() < 0.5:
+			think_waypoints = [other1, other2, rat_pick_slot]
+		else:
+			think_waypoints = [other2, other1, rat_pick_slot]
+		Sfx.play("squeak", 1.18)
+		phase_changed.emit("rat_think", "%s внимательно принюхивается к стаканчикам и выбирает..." % rat_name)
+
+	func _gui_input(ev: InputEvent) -> void:
+		var pressed := false
+		var pos := Vector2.ZERO
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			pressed = true; pos = ev.position
+		elif ev is InputEventScreenTouch and ev.pressed:
+			pressed = true; pos = ev.position
+		if not pressed:
+			return
+		var u := clampf(pos.x / maxf(1.0, size.x), 0.0, 1.0)
+		var sl := 0 if u < 0.35 else (2 if u > 0.65 else 1)
+		if phase == "hide":
+			place_ball_in_slot(sl)
+		elif phase == "shuffle":
+			if selected_slot < 0:
+				selected_slot = sl
+				Sfx.play("click", 1.2)
+				phase_changed.emit("shuffle", "Выбран стакан %d — нажми на другой стаканчик, чтобы поменять их местами!" % (sl + 1))
+			elif selected_slot == sl:
+				selected_slot = -1
+			else:
+				queue_swap(selected_slot, sl)
+				selected_slot = -1
+				phase_changed.emit("shuffle", "Перемешано: %d раз(а)! Мешай ещё или жми «Пусть крыска угадает!»" % swaps_done)
+
+	func _process(delta: float) -> void:
+		var dt := minf(delta, 0.05)
+		_t += dt
+
+		# Плавное движение и анимация 3D-крыски
+		if rat_holder:
+			var dx := _rat_target_x - rat_holder.position.x
+			var dz := _rat_target_z - rat_holder.position.z
+			var dist := Vector2(dx, dz).length()
+			if dist > 0.04:
+				var spd := 3.6
+				var step := minf(dist, spd * dt)
+				rat_holder.position.x += (dx / dist) * step
+				rat_holder.position.z += (dz / dist) * step
+				var move_yaw := atan2(-dx, -dz)
+				rat_holder.rotation.y = lerp_angle(rat_holder.rotation.y, move_yaw, minf(1.0, dt * 10.0))
+				rat_model.play_clip("Walk_Scurry", 1.2)
+			else:
+				rat_holder.rotation.y = lerp_angle(rat_holder.rotation.y, _rat_target_yaw, minf(1.0, dt * 8.0))
+				if phase == "reveal":
+					rat_model.play_clip("Rear_Beg", 1.05)
+				else:
+					rat_model.play_clip("Idle_Sniff", 1.0)
+
+		match phase:
+			"hide":
+				ball_node.position.y = 0.05 + sin(_t * 4.5) * 0.04
+				for ci in 3:
+					cups[ci].position.y = 0.62 + sin(_t * 3.0 + ci) * 0.03
+			"covering":
+				cover_t += dt * 2.2
+				var u := clampf(cover_t, 0.0, 1.0)
+				for ci in 3:
+					cups[ci].position.y = lerpf(0.62, 0.02, smoothstep(0.0, 1.0, u))
+				if u >= 1.0:
+					ball_node.visible = false
+					phase = "shuffle"
+					phase_changed.emit("shuffle", "Шаг 2: Перемешай стаканчики (кнопками ниже или нажатием по 2 стаканчикам), затем дай крыске угадать!")
+			"shuffle":
+				# Выполнение очереди плавных дуговых обменов стаканчиков
+				if active_swap.is_empty() and not swap_queue.is_empty():
+					var pair: Array = swap_queue.pop_front()
+					var sa: int = pair[0]
+					var sb: int = pair[1]
+					var ca := _cup_in_slot(sa)
+					var cb := _cup_in_slot(sb)
+					active_swap = {"ca": ca, "cb": cb, "sa": sa, "sb": sb, "t": 0.0}
+				if not active_swap.is_empty():
+					active_swap.t = minf(1.0, float(active_swap.t) + dt * 3.1)
+					var u := smoothstep(0.0, 1.0, float(active_swap.t))
+					var xa: float = SLOT_X[int(active_swap.sa)]
+					var xb: float = SLOT_X[int(active_swap.sb)]
+					var ca: int = int(active_swap.ca)
+					var cb: int = int(active_swap.cb)
+					cups[ca].position = Vector3(lerpf(xa, xb, u), 0.02, 1.05 + sin(u * PI) * 0.50)
+					cups[cb].position = Vector3(lerpf(xb, xa, u), 0.02, 1.05 - sin(u * PI) * 0.50)
+					# Крыска с интересом следит взглядом за движущимися стаканчиками!
+					_rat_target_yaw = PI + (cups[ca].position.x * 0.18)
+					if float(active_swap.t) >= 1.0:
+						cup_slot[ca] = int(active_swap.sb)
+						cup_slot[cb] = int(active_swap.sa)
+						cups[ca].position = Vector3(SLOT_X[cup_slot[ca]], 0.02, 1.05)
+						cups[cb].position = Vector3(SLOT_X[cup_slot[cb]], 0.02, 1.05)
+						active_swap.clear()
+				# Подсветка выбранного стаканчика лёгким приподнятием
+				for ci in 3:
+					if active_swap.is_empty():
+						var want_y := 0.20 if cup_slot[ci] == selected_slot else 0.02
+						cups[ci].position.y = lerpf(cups[ci].position.y, want_y, minf(1.0, dt * 12.0))
+			"rat_think":
+				think_t += dt
+				var step_i := clampi(int(floor(think_t / 0.85)), 0, 2)
+				var wp_slot: int = think_waypoints[step_i]
+				_rat_target_x = SLOT_X[wp_slot]
+				_rat_target_z = -0.82 if step_i == 2 else -1.18
+				_rat_target_yaw = PI
+				if think_t >= 2.55:
+					phase = "reveal"
+					reveal_t = 0.0
+					var ball_sl: int = cup_slot[ball_cup]
+					ball_node.position = Vector3(SLOT_X[ball_sl], 0.02, 1.05)
+					ball_node.visible = true
+					var won := (rat_pick_slot == ball_sl)
+					if won:
+						Sfx.play("sparkle")
+					else:
+						Sfx.play("pop", 0.92)
+					round_finished.emit(won, rat_pick_slot, ball_sl)
+			"reveal":
+				reveal_t = minf(1.6, reveal_t + dt)
+				var pick_ci := _cup_in_slot(rat_pick_slot)
+				cups[pick_ci].position.y = lerpf(0.02, 0.78, smoothstep(0.0, 0.45, reveal_t))
+				if reveal_t > 0.65 and pick_ci != ball_cup:
+					cups[ball_cup].position.y = lerpf(0.02, 0.78, smoothstep(0.65, 1.10, reveal_t))
+
+static func open_shells(hud: HUD) -> void:
+	Sfx.play_voice_once("game_shells")
+	var body := hud._open_fullscreen_modal("Напёрстки с крыской (3D) 🎩")
+	var stats := {"rounds": 0, "rat_wins": 0, "player_wins": 0}
+	var top := UI.hb(14)
+	var score_lbl := UI.lbl("Раундов: 0 • Крыска угадала: 0 • Перехитрил(а): 0", 20, UI.BROWN, false, true)
+	score_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(score_lbl)
+	body.add_child(top)
+
+	var stage := ShellGame3DStage.new()
+	body.add_child(stage)
+
+	var hint := UI.lbl("Шаг 1: Выбери, под какой стаканчик спрятать золотой шарик!", 18, UI.SAGE_D, true, true)
+	body.add_child(hint)
+
+	var bot := UI.hb(8)
+	bot.add_child(UI.btn("← К играм", "", func(): open_hub(hud), "secondary", 56))
+	var hide_btns := UI.hb(8)
+	hide_btns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in 3:
+		var si: int = i
+		var hb := UI.btn("Спрятать в %d" % (i + 1), "", func(): stage.place_ball_in_slot(si), "primary", 56)
+		hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hide_btns.add_child(hb)
+	bot.add_child(hide_btns)
+
+	var shuf_btns := UI.hb(6)
+	shuf_btns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shuf_btns.visible = false
+	for pair_info in [["↔ 1–2", 0, 1], ["↔ 2–3", 1, 2], ["↔ 1–3", 0, 2]]:
+		var sa: int = pair_info[1]
+		var sb: int = pair_info[2]
+		var b := UI.btn(str(pair_info[0]), "", func():
+			stage.queue_swap(sa, sb)
+			hint.text = "Перемешано: %d раз(а)! Мешай ещё или жми «Угадывай!»" % stage.swaps_done, "secondary", 56)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		shuf_btns.add_child(b)
+	var auto_b := UI.btn("🎲 Мешать", "", func():
+		stage.auto_shuffle(4)
+		hint.text = "Стаканчики кружатся! Когда остановятся — жми «Угадывай!»", "secondary", 56)
+	auto_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shuf_btns.add_child(auto_b)
+	var guess_b := UI.btn("Пусть угадает! →", "", func():
+		if stage.swaps_done == 0:
+			stage.auto_shuffle(3)
+			hint.text = "Чуть перемешаем и сразу дадим крыске выбрать!"
+			return
+		stage.start_rat_guess(), "primary", 56)
+	guess_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shuf_btns.add_child(guess_b)
+	bot.add_child(shuf_btns)
+
+	var again_btn := UI.btn("Сыграть ещё раунд!", "", func():
+		stage.reset_round(), "accent", 56)
+	again_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	again_btn.visible = false
+	bot.add_child(again_btn)
+	body.add_child(bot)
+
+	stage.phase_changed.connect(func(ph: String, info: String):
+		hint.text = info
+		hide_btns.visible = (ph == "hide")
+		shuf_btns.visible = (ph == "shuffle")
+		again_btn.visible = (ph == "reveal"))
+
+	stage.round_finished.connect(func(rat_won: bool, pick_sl: int, ball_sl: int):
+		stats.rounds = int(stats.rounds) + 1
+		if rat_won:
+			stats.rat_wins = int(stats.rat_wins) + 1
+		else:
+			stats.player_wins = int(stats.player_wins) + 1
+		var coins := 10 if rat_won else 6
+		var res := Game.finish_minigame("shells", int(stats.rounds), coins)
+		if not Game.live_rats().is_empty():
+			var r0: Dictionary = Game.live_rats()[0]
+			Game.change_trust(r0, 2.5 if rat_won else 1.2)
+			if rat_won:
+				Game.add_diary_entry(r0, "Угадал(а) стаканчик с шариком в игре «Напёрстки»! 🎩")
+		score_lbl.text = "Раундов: %d • Крыска угадала: %d • Перехитрил(а): %d" % [int(stats.rounds), int(stats.rat_wins), int(stats.player_wins)]
+		if rat_won:
+			hint.text = "🎉 %s выбрал(а) стакан %d и НАШЁЛ(ЛА) шарик! Умница! +%d монет и +доверие!" % [stage.rat_name, pick_sl + 1, coins]
+			Sfx.play_voice("shells_win", false)
+		else:
+			hint.text = "😄 %s выбрал(а) стакан %d (пусто!), а шарик был под %d! Ты перехитрил(а) питомца! +%d монет!" % [stage.rat_name, pick_sl + 1, ball_sl + 1, coins]
+			Sfx.play_voice("shells_miss", false)
+		again_btn.visible = true
+		shuf_btns.visible = false
+		hide_btns.visible = false
+		hud.refresh_soft())

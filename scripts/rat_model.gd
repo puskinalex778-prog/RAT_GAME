@@ -28,7 +28,9 @@ var hands: BoneAttachment3D
 var hand_anchor: Node3D
 var mouth: BoneAttachment3D
 var mouth_anchor: Node3D
+var head_acc_anchor: Node3D
 var held: Node3D
+var acc_node: Node3D
 var blob: MeshInstance3D
 
 var current_clip := ""
@@ -127,12 +129,15 @@ func build(appearance: Dictionary) -> void:
 		mouth.bone_name = "head"
 		skeleton.add_child(mouth)
 		mouth_anchor = Node3D.new()
-		mouth_anchor.position = Vector3(0.0, 0.36, -0.05)
+		mouth_anchor.position = Vector3(0.0, 0.42, -0.06)
 		mouth.add_child(mouth_anchor)
+		head_acc_anchor = Node3D.new()
+		mouth.add_child(head_acc_anchor)
 
 	_setup_animations()
 	_setup_tail_chain()
 	_apply_appearance()
+	_build_accessory()
 
 	var start_clip := prev_clip if prev_clip != "" else "Idle_Sniff"
 	play_clip(start_clip, 1.0, true)
@@ -364,7 +369,9 @@ func hold(kind: String, in_mouth := false) -> void:
 			"treat":
 				var s2 := SphereMesh.new(); s2.radius = 0.048; s2.height = 0.096; m.mesh = s2; mat.albedo_color = Color(0.96, 0.62, 0.22)
 			"paper":
-				var b2 := BoxMesh.new(); b2.size = Vector3(0.28, 0.022, 0.10); m.mesh = b2; mat.albedo_color = Color(0.98, 0.96, 0.91); m.rotation = Vector3(0.25, 0.35, 0.45)
+				var b2 := BoxMesh.new(); b2.size = Vector3(0.42, 0.028, 0.14); m.mesh = b2; mat.albedo_color = Color(0.98, 0.96, 0.91); m.rotation = Vector3(0.15, 0.35, 0.25)
+			"stick":
+				var cs := CylinderMesh.new(); cs.top_radius = 0.028; cs.bottom_radius = 0.032; cs.height = 0.34; m.mesh = cs; mat.albedo_color = Color(0.52, 0.36, 0.21); m.rotation = Vector3(0.1, 0.15, PI * 0.5)
 			"ball":
 				var s3 := SphereMesh.new(); s3.radius = 0.10; s3.height = 0.20; m.mesh = s3; mat.albedo_color = Color(0.89, 0.78, 0.60)
 			_:
@@ -378,6 +385,66 @@ func drop_held() -> void:
 	if held and is_instance_valid(held):
 		held.queue_free()
 	held = null
+
+## 3D-аксессуары, привязанные напрямую к кости головы крыски (движутся и кивают вместе с ней!)
+func _build_accessory() -> void:
+	if acc_node and is_instance_valid(acc_node):
+		acc_node.queue_free()
+	acc_node = null
+	if head_acc_anchor == null:
+		return
+	var acc_id: String = str(app.get("accessory", ""))
+	if acc_id == "" or not Data.ACCESSORIES.has(acc_id):
+		return
+	acc_node = Node3D.new()
+	acc_node.name = "Accessory_" + acc_id
+	# В локальных осях кости head: +Y идёт к носу, +Z вверх к макушке, ±X влево/вправо!
+	# Поворачиваем локальную систему так, чтобы внутри acc_node ось +Y смотрела вверх из макушки!
+	acc_node.position = Vector3(0.0, 0.07, 0.145)
+	acc_node.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	head_acc_anchor.add_child(acc_node)
+
+	match acc_id:
+		"crown":
+			var gold := Items3D.mat(Color(0.96, 0.78, 0.24), 0.22, "metal")
+			var ruby := Items3D.mat(Color(0.90, 0.24, 0.32), 0.28)
+			var band := Items3D.cyl(acc_node, 0.095, 0.088, 0.065, gold, Vector3(0, 0.032, 0), Vector3.ZERO, 16)
+			band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for i in 5:
+				var ang := i * TAU / 5.0
+				var spk := Items3D.cyl(acc_node, 0.008, 0.030, 0.075, gold, Vector3(cos(ang) * 0.082, 0.088, sin(ang) * 0.082), Vector3.ZERO, 6)
+				spk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				Items3D.sph(acc_node, Vector3.ONE * 0.018, ruby if i == 0 else gold, Vector3(cos(ang) * 0.084, 0.128, sin(ang) * 0.084))
+		"bow":
+			var pink := Items3D.mat(Color(0.95, 0.42, 0.56), 0.78, "fabric")
+			var pink_d := Items3D.mat(Color(0.84, 0.30, 0.44), 0.80, "fabric")
+			Items3D.sph(acc_node, Vector3(0.036, 0.034, 0.032), pink_d, Vector3(0, 0.025, 0))
+			var lwing := Items3D.sph(acc_node, Vector3(0.085, 0.048, 0.032), pink, Vector3(-0.075, 0.038, 0))
+			lwing.rotation = Vector3(0.0, 0.15, 0.28)
+			var rwing := Items3D.sph(acc_node, Vector3(0.085, 0.048, 0.032), pink, Vector3(0.075, 0.038, 0))
+			rwing.rotation = Vector3(0.0, -0.15, -0.28)
+		"sprout":
+			var stem_m := Items3D.mat(Color(0.28, 0.62, 0.30), 0.75)
+			var leaf_m := Items3D.mat(Color(0.38, 0.78, 0.38), 0.70)
+			Items3D.cyl(acc_node, 0.014, 0.018, 0.13, stem_m, Vector3(0, 0.065, 0), Vector3.ZERO, 8)
+			var l1 := Items3D.sph(acc_node, Vector3(0.072, 0.020, 0.038), leaf_m, Vector3(-0.055, 0.13, 0))
+			l1.rotation = Vector3(0.0, 0.0, 0.45)
+			var l2 := Items3D.sph(acc_node, Vector3(0.072, 0.020, 0.038), leaf_m, Vector3(0.055, 0.13, 0))
+			l2.rotation = Vector3(0.0, 0.0, -0.45)
+		"party_hat":
+			var blue := Items3D.mat(Color(0.42, 0.58, 0.90), 0.65)
+			var gold2 := Items3D.mat(Color(0.98, 0.80, 0.28), 0.55)
+			Items3D.cyl(acc_node, 0.008, 0.095, 0.20, blue, Vector3(0, 0.10, 0), Vector3.ZERO, 16)
+			Items3D.torus(acc_node, 0.082, 0.102, gold2, Vector3(0, 0.01, 0), Vector3.ZERO)
+			Items3D.sph(acc_node, Vector3.ONE * 0.036, gold2, Vector3(0, 0.205, 0))
+		"bandana":
+			acc_node.position = Vector3(0.0, -0.05, -0.02)
+			var red := Items3D.mat(Color(0.86, 0.30, 0.26), 0.88, "fabric")
+			var trim := Items3D.mat(Color(0.98, 0.94, 0.86), 0.88, "fabric")
+			Items3D.torus(acc_node, 0.135, 0.175, red, Vector3(0, 0.0, 0), Vector3(PI * 0.5, 0, 0))
+			var knot := Items3D.sph(acc_node, Vector3(0.068, 0.052, 0.034), red, Vector3(0, -0.02, -0.175))
+			knot.rotation = Vector3(0.35, 0, 0)
+			Items3D.sph(acc_node, Vector3(0.024, 0.024, 0.024), trim, Vector3(0, -0.03, -0.19))
 
 func set_anim_targets(d: Dictionary) -> void:
 	if float(d.get("curl", 0.0)) > 0.55 or float(d.get("relax", 0.0)) > 0.75:
