@@ -19,6 +19,7 @@ var pets_lbl: Label
 var pets_top_btn: Button
 var pets_dock_btn: Button
 var cage_top_btn: Button
+var cam_box: HBoxContainer
 var pet_mode_btn: Button
 var play_mode_btn: Button
 var pen_switch_btn: Button
@@ -79,9 +80,8 @@ func _process(delta: float) -> void:
 			toast_panel.visible = false
 			_refresh_hint()
 	if _preview_turntable and is_instance_valid(_preview_turntable):
-		if not _preview_dragging:
-			_preview_yaw += delta * 0.42
-		_preview_turntable.rotation.y = _preview_yaw
+		# Фиксированный ракурс 3/4 (три четверти) без вращения
+		_preview_turntable.rotation.y = 2.45
 
 func is_over_ui(pos: Vector2) -> bool:
 	if _modal_open:
@@ -156,11 +156,14 @@ func _build_main_hud() -> void:
 	cage_top_btn.tooltip_text = "Состояние клетки: корм, вода, чистота и пол"
 	top_bar.add_child(cage_top_btn)
 
-	# Переключатели режимов камеры
-	var cam_box := UI.hb(6)
-	cam_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Переключатели камеры (появляются ТОЛЬКО когда выбран питомец, чтобы не загораживать клетку!)
+	var sp_l := Control.new(); sp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sp_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar.add_child(sp_l)
+	cam_box = UI.hb(6)
 	cam_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	cam_box.visible = false
 	cam_box.add_child(UI.btn("Клетка", "", func():
+		main.select_rat(null)
 		main.rig.reset_view()
 		main.focus_area("cage"), "secondary", 48))
 	cam_box.add_child(UI.btn("Вблизи", "", func():
@@ -175,8 +178,9 @@ func _build_main_hud() -> void:
 		elif not main.rat_nodes().is_empty():
 			main.select_rat(main.rat_nodes()[0])
 			main.follow_selected(false), "secondary", 48))
-	cam_box.add_child(UI.btn("Фото", "icons/camera", func(): enter_photo_mode(true), "secondary", 48))
 	top_bar.add_child(cam_box)
+	var sp_r := Control.new(); sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sp_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar.add_child(sp_r)
 
 	# Справа: Обустроить и Настройки (без памятного сердечка наверху — картина висит на стене комнаты!)
 	top_bar.add_child(UI.btn("Обустроить", "", func(): enter_decor_mode(true), "secondary", 52))
@@ -457,8 +461,12 @@ func on_selection() -> void:
 	var r: Rat = main.selected
 	if r == null or not is_instance_valid(r) or main.mode != "normal":
 		sel_panel.visible = false
+		if cam_box:
+			cam_box.visible = false
 		return
 	sel_panel.visible = true
+	if cam_box:
+		cam_box.visible = true
 
 	sel_box.add_child(UI.btn(r.display_name(), "", func(): open_card(r), "secondary", 54))
 
@@ -522,9 +530,8 @@ func _open_modal(title: String, min_size := Vector2(780, 520), closable := true)
 		hdr.add_child(UI.btn("✕", "", func(): _close_modal(), "secondary", 46))
 	vb.add_child(hdr)
 
-	var scroll := ScrollContainer.new()
+	var scroll := UI.touch_scroll(false)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(scroll)
 
 	var body := UI.vb(12)
@@ -658,35 +665,27 @@ func _set_btn_style(b: Button, style: String) -> void:
 				b.add_theme_color_override(c, UI.BROWN)
 
 func _build_live_3d_preview() -> Control:
-	# Левая колонка: живая 3D-витрина с вращающейся крыской (можно крутить пальцем/мышкой!)
-	var wrap := UI.vb(8)
-	wrap.custom_minimum_size = Vector2(390, 420)
+	# Левая колонка: живая 3D-витрина крыски в фиксированном ракурсе 3/4 (три четверти)
+	var wrap := UI.vb(6)
+	wrap.custom_minimum_size = Vector2(360, 420)
 
 	var frame := PanelContainer.new()
 	frame.add_theme_stylebox_override("panel", UI.sb(Color(0.24, 0.20, 0.17), 20, UI.SAGE, 2, 4, 4))
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.custom_minimum_size = Vector2(390, 345)
+	frame.custom_minimum_size = Vector2(360, 380)
 
 	var svc := SubViewportContainer.new()
 	svc.stretch = true
 	svc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	svc.gui_input.connect(func(ev: InputEvent):
-		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
-			_preview_dragging = ev.pressed
-		elif ev is InputEventMouseMotion and _preview_dragging:
-			_preview_yaw += ev.relative.x * 0.014
-		elif ev is InputEventScreenTouch:
-			_preview_dragging = ev.pressed
-		elif ev is InputEventScreenDrag:
-			_preview_yaw += ev.relative.x * 0.014)
+	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(svc)
 
 	var vp := SubViewport.new()
 	vp.own_world_3d = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.msaa_3d = Viewport.MSAA_DISABLED
-	vp.size = Vector2i(480, 420)
+	vp.size = Vector2i(440, 440)
 	svc.add_child(vp)
 
 	var we := WorldEnvironment.new()
@@ -724,7 +723,7 @@ func _build_live_3d_preview() -> Control:
 
 	_preview_turntable = Node3D.new()
 	_preview_yaw = 2.45
-	_preview_turntable.rotation.y = _preview_yaw
+	_preview_turntable.rotation.y = 2.45
 	vp.add_child(_preview_turntable)
 
 	_preview_rat = RatModel.new()
@@ -739,10 +738,6 @@ func _build_live_3d_preview() -> Control:
 	cam.current = true
 
 	wrap.add_child(frame)
-
-	var hint := UI.lbl("Покрути крыску пальцем или мышкой на 360°", 15, UI.BROWN.lightened(0.22), true, false)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	wrap.add_child(hint)
 	return wrap
 
 func _build_customizer_controls(body: VBoxContainer, on_confirm: Callable, confirm_text: String) -> void:
@@ -823,53 +818,73 @@ func _build_customizer_controls(body: VBoxContainer, on_confirm: Callable, confi
 	right.add_child(name_chips)
 	rebuild_name_chips.call()
 
-	# Визуальный выпадающий список всех 21 окрасов с миниатюрами!
-	right.add_child(UI.lbl("Окрас (выпадающий список — смотри на крыску слева):", 19, UI.BROWN, false, true))
-	var coat_opt := OptionButton.new()
-	coat_opt.custom_minimum_size = Vector2(0, 58)
-	coat_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	coat_opt.clip_text = true
-	var sel_idx := 0
+	# Компактная сетка иконок всех 21 окрасов (7×3 — ВСЁ видно сразу без прокрутки, описание ниже!)
+	right.add_child(UI.lbl("Выбери окрас (нажми на иконку):", 17, UI.BROWN, false, true))
+	var coat_grid := GridContainer.new()
+	coat_grid.columns = 7
+	coat_grid.add_theme_constant_override("h_separation", 6)
+	coat_grid.add_theme_constant_override("v_separation", 6)
+	coat_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var coat_btns := {}
+	var refresh_coat_btns := func():
+		for cid in coat_btns:
+			var cb: Button = coat_btns[cid]
+			var sel: bool = (str(cid) == _custom_coat)
+			var st := UI.sb(Color(0.88, 0.96, 0.90) if sel else Color.WHITE, 12, UI.SAGE if sel else UI.CREAM2, 3 if sel else 1, 1, 4)
+			cb.add_theme_stylebox_override("normal", st)
+			cb.add_theme_stylebox_override("hover", st)
+			cb.add_theme_stylebox_override("pressed", st)
 	for i in Data.COATS.size():
 		var c: Dictionary = Data.COATS[i]
-		var ico: Texture2D = UI.tex("rats/" + str(c.img)) if str(c.img) != "" else UI.swatch_tex(Data.appearance_from_coat(c.id))
+		var cid: String = c.id
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(54, 48)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var ico: Texture2D = UI.tex("rats/" + str(c.img)) if str(c.img) != "" else UI.swatch_tex(Data.appearance_from_coat(cid))
 		if ico:
-			coat_opt.add_icon_item(ico, "%d. %s" % [i + 1, str(c.name)], i)
-		else:
-			coat_opt.add_item("%d. %s" % [i + 1, str(c.name)], i)
-		if c.id == _custom_coat:
-			sel_idx = i
-	coat_opt.selected = sel_idx
-	coat_opt.item_selected.connect(func(idx: int):
-		var c: Dictionary = Data.COATS[idx]
-		_custom_coat = c.id
-		var allowed: Array = c.eyes
-		if not _custom_eye in allowed:
-			_custom_eye = allowed[0]
-		_apply_live_preview()
-		sync_ui.call()
-		Sfx.play("click"))
-	right.add_child(coat_opt)
+			b.icon = ico
+		b.tooltip_text = str(c.name)
+		b.pressed.connect(func():
+			_custom_coat = cid
+			var allowed: Array = c.eyes
+			if not _custom_eye in allowed:
+				_custom_eye = allowed[0]
+			_apply_live_preview()
+			sync_ui.call()
+			refresh_coat_btns.call()
+			Sfx.play("click"))
+		coat_btns[cid] = b
+		coat_grid.add_child(b)
+	right.add_child(coat_grid)
+	refresh_coat_btns.call()
 
-	# Ушки + Шерсть + Глаза
-	right.add_child(UI.lbl("Особенности внешности:", 19, UI.BROWN, false, true))
-	var opts := UI.hb(8)
+	# Описание выбранного окраса + Ушки / Шерсть / Глаза
+	var summary_card := UI.card(Color(0.95, 0.91, 0.83, 0.90), 8)
+	summary_card.add_child(desc_lbl)
+	right.add_child(summary_card)
+
+	var opts := UI.hb(6)
 	var ear_btn := UI.btn("Ушки: " + ("Дамбо" if _custom_ears == "dumbo" else "Стандарт"), "", func():
 		_custom_ears = "dumbo" if _custom_ears == "normal" else "normal"
 		_apply_live_preview()
-		sync_ui.call(), "secondary", 52)
+		sync_ui.call(), "secondary", 42)
+	ear_btn.add_theme_font_size_override("font_size", 15)
 	ear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var rex_btn := UI.btn("Шерсть: " + ("Рекс" if _custom_rex else "Гладкая"), "", func():
 		_custom_rex = not _custom_rex
 		_apply_live_preview()
-		sync_ui.call(), "secondary", 52)
+		sync_ui.call(), "secondary", 42)
+	rex_btn.add_theme_font_size_override("font_size", 15)
 	rex_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var eye_btn := UI.btn("Глаза: " + Data.EYES[_custom_eye].name, "", func():
 		var allowed: Array = Data.coat(_custom_coat).eyes
 		var idx := allowed.find(_custom_eye)
 		_custom_eye = allowed[(idx + 1) % allowed.size()]
 		_apply_live_preview()
-		sync_ui.call(), "secondary", 52)
+		sync_ui.call(), "secondary", 42)
+	eye_btn.add_theme_font_size_override("font_size", 15)
 	eye_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	refs["ear"] = ear_btn
 	refs["rex"] = rex_btn
@@ -879,15 +894,7 @@ func _build_customizer_controls(body: VBoxContainer, on_confirm: Callable, confi
 	opts.add_child(eye_btn)
 	right.add_child(opts)
 
-	var summary_card := UI.card(Color(0.95, 0.91, 0.83, 0.85), 12)
-	summary_card.add_child(desc_lbl)
-	right.add_child(summary_card)
-
-	var sp2 := Control.new()
-	sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(sp2)
-
-	right.add_child(UI.btn(confirm_text, "", on_confirm, "accent", 64))
+	right.add_child(UI.btn(confirm_text, "", on_confirm, "accent", 54))
 	sync_ui.call()
 
 func _apply_live_preview() -> void:
@@ -908,98 +915,109 @@ func _reopen_or_toast(msg: String) -> void:
 # =====================================================================
 func open_card(r: Rat) -> void:
 	var d: Dictionary = r.data
-	var body := _open_modal("Карточка питомца: " + r.display_name(), Vector2(780, 560))
+	var body := _open_modal("Карточка питомца: " + r.display_name(), Vector2(940, 560))
 
-	# Шапка с портретом и переименованием
-	var hdr := UI.hb(14)
-	hdr.add_child(UI.tex_rect(main.portraits.get_portrait(d.app, float(d.age)), 120))
-	var info := UI.vb(6)
+	# Компактная 2-колоночная карточка — ВСЕ кнопки и показатели видны сразу без обрезки!
+	var cols := UI.hb(14)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(cols)
+
+	# Левая колонка: портрет, имя, описание, любимая игрушка и основные действия
+	var left := UI.vb(8)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(left)
+
+	var hdr := UI.hb(12)
+	hdr.add_child(UI.tex_rect(main.portraits.get_portrait(d.app, float(d.age)), 94))
+	var info := UI.vb(4)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var name_row := UI.hb(8)
+	var name_row := UI.hb(6)
 	var ne := LineEdit.new()
 	ne.text = d.name
 	ne.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_row.add_child(ne)
-	name_row.add_child(UI.btn("Переименовать", "", func():
+	name_row.add_child(UI.btn("Сменить", "", func():
 		var nn := ne.text.strip_edges()
 		if nn != "":
 			d.name = nn
 			Game.set_flag("named")
 			Game.save_game()
 			toast("Новое имя: " + nn)
-			open_card(r), "secondary", 48))
+			open_card(r), "secondary", 42))
 	info.add_child(name_row)
 
 	var sex_s := "♂ Самец" if d.sex == "m" else "♀ Самка"
-	info.add_child(UI.lbl("%s • %d нед. (%s)" % [sex_s, int(d.age), Game.stage_name(float(d.age))], 20, UI.BROWN, true, true))
-	info.add_child(UI.lbl("Характер: %s — %s" % [Data.personality_name(d.personality, d.sex), Data.PERSONALITIES[d.personality].desc], 18))
-	info.add_child(UI.lbl("Внешность: " + Data.describe_appearance(d.app), 18))
-	info.add_child(UI.lbl("Сейчас: " + r.state_text(), 18, UI.SAGE_D, true, true))
+	info.add_child(UI.lbl("%s • %d нед. (%s)" % [sex_s, int(d.age), Game.stage_name(float(d.age))], 17, UI.BROWN, true, true))
+	info.add_child(UI.lbl("Характер: %s" % Data.personality_name(d.personality, d.sex), 16))
+	info.add_child(UI.lbl(Data.describe_appearance(d.app), 15))
+	info.add_child(UI.lbl("Сейчас: " + r.state_text(), 15, UI.SAGE_D, true, true))
 	hdr.add_child(info)
-	body.add_child(hdr)
+	left.add_child(hdr)
 
-	# Шкалы состояния
-	var sc := UI.card()
-	var sv := UI.vb(8)
+	var fav: String = str(d.get("fav_toy", ""))
+	var fav_name: String = Data.ITEMS[fav].name if fav != "" and Data.ITEMS.has(fav) else "определяется по играм"
+	left.add_child(UI.lbl("Любимая игрушка: " + fav_name, 16, UI.BROWN, true, true))
+
+	# Шкалы состояния (компактные)
+	var sc := UI.card(Color(1, 1, 1, 0.78), 10)
+	var sv := UI.vb(5)
 	sv.add_child(UI.stat_row("Сытость", float(d.satiety), UI.GOLD))
 	sv.add_child(UI.stat_row("Здоровье", float(d.health), UI.SAGE))
 	sv.add_child(UI.stat_row("Комфорт", float(d.comfort), Color(0.45, 0.62, 0.78)))
-	sv.add_child(UI.stat_row("Доверие к тебе", float(d.trust), UI.ACCENT))
+	sv.add_child(UI.stat_row("Доверие", float(d.trust), UI.ACCENT))
 	sv.add_child(UI.stat_row("Бодрость", float(d.energy), Color(0.58, 0.72, 0.52)))
 	sc.add_child(sv)
-	body.add_child(sc)
+	left.add_child(sc)
 
-	# Любимая игрушка
-	var fav: String = str(d.get("fav_toy", ""))
-	var fav_name: String = Data.ITEMS[fav].name if fav != "" and Data.ITEMS.has(fav) else "ещё определяется по играм"
-	body.add_child(UI.lbl("Любимая игрушка: " + fav_name, 19, UI.BROWN, true, true))
+	var acts := UI.hb(8)
+	var train_b := UI.btn("Обучить трюку", "icons/training_target", func(): open_training(r), "primary", 48)
+	train_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	acts.add_child(train_b)
+	acts.add_child(UI.btn("Ветеринар", "", func():
+		toast(Game.vet_visit(d))
+		open_card(r), "secondary", 48))
+	if bool(Game.state.playpen):
+		var to_a := "pen" if r.area() == "cage" else "cage"
+		acts.add_child(UI.btn("В " + ("манеж" if to_a == "pen" else "клетку"), "", func():
+			r.move_area(to_a)
+			main.focus_area(to_a)
+			_close_modal(), "accent", 48))
+	left.add_child(acts)
 
-	# Трюки
-	var tc := UI.card()
-	var tv := UI.vb(6)
-	var th := UI.hb(8)
-	var tl := UI.lbl("Изученные трюки", 20, UI.BROWN, false, true)
-	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	th.add_child(tl)
-	th.add_child(UI.btn("Обучить трюку", "", func(): open_training(r), "primary", 44))
-	tv.add_child(th)
+	# Правая колонка: список трюков с быстрым запуском интерактивной тренировки!
+	var right := UI.vb(6)
+	right.custom_minimum_size = Vector2(360, 0)
+	cols.add_child(right)
+
+	var tc := UI.card(Color(1, 1, 1, 0.78), 10)
+	var tv := UI.vb(5)
+	tv.add_child(UI.lbl("Изученные трюки:", 18, UI.BROWN, false, true))
 	for tid in Data.TRICKS:
 		var prog := int(d.tricks.get(tid, 0.0))
-		var tr_row := UI.hb(8)
-		var tr_lbl := UI.lbl("%s — %d%%" % [Data.TRICKS[tid].name, prog], 18)
+		var tr_row := UI.hb(6)
+		var tr_lbl := UI.lbl("%s — %d%%" % [Data.TRICKS[tid].name, prog], 15)
 		tr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tr_row.add_child(tr_lbl)
+		var t_key: String = tid
 		if prog >= 100:
-			var t_key: String = tid
 			tr_row.add_child(UI.btn("Команда!", "", func():
 				_close_modal()
 				r.perform(Data.TRICKS[t_key].anim, 2.8)
-				toast("%s выполняет «%s»!" % [r.display_name(), Data.TRICKS[t_key].name]), "primary", 40))
+				toast("%s выполняет «%s»!" % [r.display_name(), Data.TRICKS[t_key].name]), "primary", 34))
+		else:
+			tr_row.add_child(UI.btn("Учить", "", func():
+				TrickTraining.open_trick(self, r, t_key), "secondary", 34))
 		tv.add_child(tr_row)
 	tc.add_child(tv)
-	body.add_child(tc)
+	right.add_child(tc)
 
-	# Родословная (если включено разведение или крыска родилась в стае)
 	if bool(Game.setting("breeding")) or str(d.get("born_note", "")) != "":
-		var pc := UI.card()
-		var pv := UI.vb(4)
-		pv.add_child(UI.lbl("Семейная история / родословная", 20, UI.BROWN, false, true))
-		pv.add_child(UI.lbl(str(d.get("born_note", "Первое поколение домашней стаи.")), 18))
+		var pc := UI.card(Color(1, 1, 1, 0.72), 8)
+		var pv := UI.vb(2)
+		pv.add_child(UI.lbl("Родословная", 16, UI.BROWN, false, true))
+		pv.add_child(UI.lbl(str(d.get("born_note", "Первое поколение домашней стаи.")), 14))
 		pc.add_child(pv)
-		body.add_child(pc)
-
-	# Действия (Ветеринар, Манеж)
-	var acts := UI.hb(10)
-	acts.add_child(UI.btn("Осмотр ветеринара", "", func():
-		toast(Game.vet_visit(d))
-		open_card(r), "secondary", 52))
-	if bool(Game.state.playpen):
-		var to_a := "pen" if r.area() == "cage" else "cage"
-		acts.add_child(UI.btn("Перенести в " + ("манеж" if to_a == "pen" else "клетку"), "", func():
-			r.move_area(to_a)
-			main.focus_area(to_a)
-			_close_modal(), "primary", 52))
-	body.add_child(acts)
+		right.add_child(pc)
 
 # =====================================================================
 #  3. Список питомцев
@@ -1032,9 +1050,8 @@ func open_pets_list() -> void:
 func open_shop(tab := "food") -> void:
 	var sz := Vector2(990, 615) if tab == "adopt" else Vector2(900, 590)
 	var body := _open_modal("Магазин • %d монет" % int(Game.state.coins), sz)
-	var tabs_sc := ScrollContainer.new()
+	var tabs_sc := UI.touch_scroll(true)
 	tabs_sc.custom_minimum_size = Vector2(0, 62)
-	tabs_sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var th := UI.hb(6)
 	for t in Data.SHOP_TABS:
 		var tid: String = t[0]
@@ -1213,7 +1230,7 @@ func open_cage_status() -> void:
 	var bed_d: Dictionary = Data.BEDDING_TYPES.get(str(Game.state.cage.get("bedding", "paper")), Data.BEDDING_TYPES.paper)
 	var fr_d: Dictionary = Data.FRAME_STYLES.get(str(Game.state.cage.get("frame", "graphite")), Data.FRAME_STYLES.graphite)
 	var lv := int(Game.state.cage.level)
-	var lv_name := "Ур. 3 • Королевский особняк" if lv >= 3 else ("Ур. 2 • Двухэтажный терем" if lv >= 2 else "Ур. 1 • Уютный дом")
+	var lv_name := "Ур. 3 • Трёхэтажный особняк" if lv >= 3 else ("Ур. 2 • Двухэтажная клетка" if lv >= 2 else "Ур. 1 • Одноэтажная клетка")
 	var active_mods := []
 	for mid in ["auto_feeder", "eco_bottle", "cozy_lights", "deep_tray"]:
 		if Game.has_cage_upgrade(mid):
@@ -1322,35 +1339,33 @@ func open_care() -> void:
 # =====================================================================
 func open_training(r: Rat) -> void:
 	main.begin_session(r)
-	var body := _open_modal("Обучение трюкам: " + r.display_name(), Vector2(760, 520), false)
-	body.add_child(UI.lbl("Угощения ускоряют обучение! В запасе: %d шт." % int(Game.state.food.get("treat", 0)), 19, UI.SAGE_D, true, true))
+	var body := _open_modal("Интерактивные тренировки: " + r.display_name(), Vector2(820, 560), false)
+	body.add_child(UI.lbl("Выбери трюк — каждая тренировка интерактивна! Угощений в запасе: %d шт." % int(Game.state.food.get("treat", 0)), 18, UI.SAGE_D, true, true))
 
 	for tid in Data.TRICKS:
 		var tinfo: Dictionary = Data.TRICKS[tid]
 		var tkey: String = tid
 		var prog := int(r.data.tricks.get(tkey, 0.0))
-		var c := UI.card()
+		var c := UI.card(Color(1, 1, 1, 0.82), 10)
 		var hb := UI.hb(10)
-		var vb := UI.vb(3)
+		var vb := UI.vb(2)
 		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vb.add_child(UI.lbl("%s (%d%%)" % [tinfo.name, prog], 20, UI.BROWN, true, true))
-		vb.add_child(UI.lbl(tinfo.desc, 17))
+		vb.add_child(UI.lbl("%s (%d%%)" % [tinfo.name, prog], 19, UI.BROWN, true, true))
+		vb.add_child(UI.lbl(tinfo.desc, 16))
 		hb.add_child(vb)
-		hb.add_child(UI.btn("Показать" if prog >= 100 else "Тренировать", "icons/training_target", func():
-			main.session_prop(tinfo.anim, r)
-			r.perform(tinfo.anim, 2.4)
+		hb.add_child(UI.btn("Показать" if prog >= 100 else "Тренировать →", "icons/training_target", func():
 			if prog < 100:
-				var res := Game.train_trick(r.data, tkey, true)
-				toast("Прогресс «%s»: %d%%" % [tinfo.name, int(res.progress)])
-				open_training(r)
+				TrickTraining.open_trick(self, r, tkey)
 			else:
-				toast("%s блестяще выполняет «%s»!" % [r.display_name(), tinfo.name]), "primary", 50))
+				main.session_prop(tinfo.anim, r)
+				r.perform(tinfo.anim, 2.6)
+				toast("%s блестяще выполняет «%s»!" % [r.display_name(), tinfo.name]), "primary", 48))
 		c.add_child(hb)
 		body.add_child(c)
 
 	body.add_child(UI.btn("Завершить занятие", "", func():
 		main.end_session(r)
-		_close_modal(), "secondary", 56))
+		_close_modal(), "secondary", 50))
 
 # =====================================================================
 #  7. Ежедневные задания (обновляются каждый день!), основные задания и достижения

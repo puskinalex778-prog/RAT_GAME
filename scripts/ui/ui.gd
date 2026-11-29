@@ -223,7 +223,61 @@ static func vb(sep := 10) -> VBoxContainer:
 static func card(bg := Color(1, 1, 1, 0.65), pad := 12) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", sb(bg, 18, CREAM2, 1, 0, pad))
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
 	return p
+
+## Надёжный сенсорный скролл для Android: плавно прокручивает пальцем даже поверх карточек и кнопок!
+class TouchScroll extends ScrollContainer:
+	var _dragging := false
+	var _last_pos := Vector2.ZERO
+	var _moved := 0.0
+
+	func _init() -> void:
+		scroll_deadzone = 10
+
+	func _input(ev: InputEvent) -> void:
+		if not is_visible_in_tree():
+			return
+		var rect := get_global_rect()
+		if ev is InputEventScreenTouch:
+			if ev.pressed and rect.has_point(ev.position):
+				_dragging = true
+				_last_pos = ev.position
+				_moved = 0.0
+			elif not ev.pressed:
+				_dragging = false
+		elif ev is InputEventScreenDrag and _dragging:
+			var d: Vector2 = ev.position - _last_pos
+			_last_pos = ev.position
+			_moved += d.length()
+			if vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+				scroll_vertical = int(maxf(0.0, float(scroll_vertical) - d.y))
+			if horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+				scroll_horizontal = int(maxf(0.0, float(scroll_horizontal) - d.x))
+		elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			if ev.pressed and rect.has_point(ev.position):
+				_dragging = true
+				_last_pos = ev.position
+				_moved = 0.0
+			elif not ev.pressed:
+				_dragging = false
+		elif ev is InputEventMouseMotion and _dragging and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			var d2: Vector2 = ev.position - _last_pos
+			_last_pos = ev.position
+			_moved += d2.length()
+			if _moved > 8.0:
+				if vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+					scroll_vertical = int(maxf(0.0, float(scroll_vertical) - d2.y))
+				if horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+					scroll_horizontal = int(maxf(0.0, float(scroll_horizontal) - d2.x))
+
+static func touch_scroll(horizontal := false) -> ScrollContainer:
+	var sc := TouchScroll.new()
+	if horizontal:
+		sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	else:
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	return sc
 
 static func clear(n: Node) -> void:
 	for c in n.get_children():

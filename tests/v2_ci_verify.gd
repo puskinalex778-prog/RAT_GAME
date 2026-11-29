@@ -173,6 +173,20 @@ func _run() -> void:
 		_req(Game.call("has_cage_upgrade", uid), "has_cage_upgrade failed for " + uid)
 	_req(rat.model._tail_idx.size() == 8, "Expected 8 tail bones for rope tail physics")
 
+	# Проверка v2.7: 1-этажная стартовая клетка, скрытый верхний ряд камеры без выбора крыски, все 7 интерактивных тренировок
+	_req(absf(float(w.get("H")) - 6.8) < 0.2 or int(Game.state.cage.level) >= 2, "Level 1 cage should be 1-story (H=6.8)")
+	main.call("select_rat", null)
+	await process_frame
+	_req(hud.get("cam_box") != null and not bool(hud.get("cam_box").visible), "cam_box should be hidden when no rat is selected")
+	main.call("select_rat", rat)
+	await process_frame
+	_req(bool(hud.get("cam_box").visible), "cam_box should appear when a rat is selected")
+	var tt_cls = load("res://scripts/ui/trick_training.gd")
+	for tid in Data.TRICKS:
+		tt_cls.open_trick(hud, rat, tid)
+		await process_frame
+	hud.call("_close_modal")
+
 	# Проверка v2.6: смена дня/ночи в реальном времени + жёсткое разделение коллизий двух крысок!
 	for hr in [8.0, 13.5, 19.2, 23.0]:
 		w.call("apply_time_of_day", hr)

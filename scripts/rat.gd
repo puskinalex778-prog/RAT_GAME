@@ -509,6 +509,14 @@ func _choose_utility_action() -> void:
 			go_to(peer.cur_node, {"type": "social", "partner": peer, "kind": kind, "run": kind in ["wrestle", "chase_play"]})
 		})
 
+	# 9б. Если в комнату прилетел голубь-гость — крыска с любопытством подходит к стенке клетки и разглядывает его!
+	if ar == "cage" and world.pigeon and world.pigeon.visible and e > 25.0:
+		options.append({"w": 3.2 * (0.6 + float(pers.curiosity)), "fn": func():
+			var pgp := world.pigeon.global_position
+			var watch_node := "fw0" if pgp.x < -1.0 else ("drink" if world.nodes.has("drink") else "fw4")
+			go_to(watch_node, {"type": "watch_pigeon"})
+		})
+
 	# 10. Свободное исследование клетки (включая полки, 2-й и 3-й этажи!)
 	options.append({"w": 2.3 * (0.5 + float(pers.activity)), "fn": func():
 		var dest := world.random_node(ar)
@@ -671,6 +679,15 @@ func _arrive() -> void:
 				Game.bump_relation(data, peer.data, 3.8)
 			else:
 				_set_activity("sniff", 2.2)
+		"watch_pigeon":
+			if world.pigeon and world.pigeon.visible:
+				face_point(world.pigeon.global_position)
+				_set_activity("stand" if Game.rng.randf() < 0.65 else "sniff", Game.rng.randf_range(3.8, 6.2))
+				model.trigger_tail_wiggle(2.0)
+				if Game.rng.randf() < 0.45:
+					say("%s с любопытством разглядывает голубя за прутьями!" % display_name())
+			else:
+				_set_activity("sniff", 2.0)
 		_:
 			_set_activity("sniff" if Game.rng.randf() < 0.6 else "stand", Game.rng.randf_range(2.2, 4.2))
 	goal = {}

@@ -159,8 +159,8 @@ const FRAME_STYLES := {
 }
 
 const UPGRADES := {
-	"cage_xl": {"name": "Двухэтажный терем (Ур. 2)", "kind": "level", "price": 220, "icon": "habitats/three_level_cage", "desc": "Высокая клетка с 3-й полкой, дополнительным пандусом и лимитом до 6 крысок."},
-	"cage_royal": {"name": "Королевский особняк (Ур. 3)", "kind": "level", "req": "cage_xl", "price": 360, "icon": "habitats/three_level_cage", "desc": "Смотровая корона-терраса наверху, лимит до 8 крысок и +20% к уюту!"},
+	"cage_xl": {"name": "Второй этаж клетки (Ур. 2)", "kind": "level", "price": 180, "icon": "habitats/two_level_cage", "desc": "Открывает 2-й этаж с широкой деревянной полкой, пандусом, новыми местами и лимитом до 6 крысок."},
+	"cage_royal": {"name": "Третий этаж: Особняк (Ур. 3)", "kind": "level", "req": "cage_xl", "price": 320, "icon": "habitats/three_level_cage", "desc": "Добавляет 3-й этаж с панорамными полками, золотую корону, лимит до 8 крысок и +20% к уюту!"},
 	"auto_feeder": {"name": "Бункерная авто-кормушка", "kind": "module", "price": 110, "icon": "icons/pellet_food", "desc": "3D-дозатор у миски: корм расходуется в 2 раза медленнее."},
 	"eco_bottle": {"name": "Большая эко-поилка с фильтром", "kind": "module", "price": 95, "icon": "icons/water_pitcher", "desc": "Улучшенная поилка: вода тратится и портится вдвое медленнее."},
 	"cozy_lights": {"name": "Тёплая LED-гирлянда на клетке", "kind": "module", "price": 130, "icon": "icons/quests", "desc": "Настоящие светящиеся тёплые огоньки по крыше клетки + бонус к настроению!"},

@@ -1,8 +1,11 @@
 extends Node3D
-## Визуальная проверка RAT HOME v2.6:
-## 1) v26_night_room.png — Ночная уютная 3D-комната: тёплая настольная лампа, светящаяся LED-гирлянда, луна и звёзды за окном!
-## 2) v26_sunset_window.png — Закатное небо за окном и тёплый вечерний свет в комнате!
-## 3) v26_rats_interact_nocollide.png — Две крыски взаимодействуют нос-к-носу с сердечками ♥ БЕЗ пересечения 3D-тел и текстур!
+## Визуальная проверка всех 9 правок RAT HOME v2.7:
+## 1) v27_1story_clean_hud.png — 1-этажная стартовая клетка, скрытый верхний ряд без выбора крыски, голубь ровно стоит на комоде, крыска смотрит на него!
+## 2) v27_pigeon_feet_closeup.png — Крупный план лапок голубя на дубовом комоде (0 парения в воздухе!)
+## 3) v27_customizer_icons_34.png — Зоомагазин: сетка 7×3 только иконками (все 21 видны без скролла), описание снизу, фиксированный ракурс 3/4!
+## 4) v27_pet_card_full.png — Компактная 2-колоночная карточка питомца (все кнопки и трюки влазят целиком!)
+## 5) v27_trick_interactive.png — Полноэкранная интерактивная тренировка трюка!
+## 6) v27_cutscene_no_hand.png — Кат-сцена прибытия крыски в картонном домике БЕЗ руки!
 
 var out_dir := "C:/Users/worsan/.gemini/antigravity/brain/f6a12bf2-59f3-4b6e-9b60-96f146f0c676/renders/"
 
@@ -21,69 +24,53 @@ func _run() -> void:
 	Game.autosave_enabled = false
 	Game.new_state()
 	Game.state.intro_done = true
-	Game.state.coins = 1500
-	Game.buy_bedding("fleece")
-	Game.buy_frame("brass")
-	Game.buy_upgrade("cozy_lights")
-	Game.buy_upgrade("auto_feeder")
-	Game.buy_upgrade("eco_bottle")
-	var r2_d := Game.make_rat("himalayan", "f", "Бусинка", "curious", 7.0, "ruby", "dumbo", false)
-	Game.add_rat(r2_d)
+	Game.state.settings["day_cycle"] = "day"
 
 	var main_ps := load("res://scenes/main.tscn") as PackedScene
 	var main := main_ps.instantiate() as Main
 	get_tree().root.add_child(main)
+	main.world.apply_time_of_day(13.5)
 	main.world.refresh_state_visuals()
+	main.select_rat(null)
 	main.hud.refresh_soft()
-	await get_tree().process_frame
 
-	# Стресс-тест столкновения: ставим двух крысок прямо друг на друга и даём _separate_from_peers развести их!
-	var rlist := main.rat_nodes()
-	var ra: Rat = rlist[0]
-	var rb: Rat = rlist[1]
-	ra.moving = false; ra.path.clear(); ra.controlled = "show"
-	rb.moving = false; rb.path.clear(); rb.controlled = "show"
-	ra.position = Vector3(-0.3, 0.0, 0.85)
-	rb.position = Vector3(-0.15, 0.0, 0.85)
-	ra._partner = rb
-	rb._partner = ra
-	ra.activity = "nose"
-	rb.activity = "nose"
-	ra.act_dur = 99.0; rb.act_dur = 99.0
-	for _i in 35:
-		await get_tree().process_frame
-	ra.show_heart(2.0)
-	rb.show_heart(2.0)
-	var sep_d := Vector2(ra.position.x - rb.position.x, ra.position.z - rb.position.z).length()
-	print("SEPARATED_DIST=", sep_d)
+	# 1. Одноэтажная клетка, чистый верх без cam_box, голубь стоит на комоде, крыска подошла к прутьям и смотрит на него!
+	main.world.pigeon.setup_visit(main.world.H, 0)
+	var r1: Rat = main.rat_nodes()[0]
+	r1.moving = false; r1.path.clear(); r1.controlled = "show"
+	r1.position = Vector3(4.5, 0.0, 1.35)
+	r1.face_point(main.world.pigeon.global_position)
+	r1.rotation.y = r1.yaw
+	r1.model.play_clip("Rear_Beg", 1.0, true)
+	main.rig.focus_area("cage")
+	main.rig.t_yaw = 0.06; main.rig.t_pitch = 0.20
+	main.rig.target = main.rig.t_target; main.rig.dist = main.rig.t_dist; main.rig.yaw = main.rig.t_yaw; main.rig.pitch = main.rig.t_pitch
+	await _snap("v27_1story_clean_hud.png", 16)
 
-	# 1. Ночная уютная комната с видом на луну/звёзды за окном, настольную лампу и LED-гирлянду!
-	Game.state.settings["day_cycle"] = "night"
-	main.world.apply_time_of_day(23.0)
-	main.rig.follow = null
-	main.rig.t_target = Vector3(-3.0, 3.8, 0.2)
-	main.rig.t_dist = 20.5
-	main.rig.t_yaw = 0.56
+	# 2. Крупный план лапок голубя на столешнице комода!
+	main.rig.t_target = main.world.pigeon.global_position + Vector3(-0.2, 0.75, 0.0)
+	main.rig.t_dist = 4.8
+	main.rig.t_yaw = 0.18
 	main.rig.t_pitch = 0.16
 	main.rig.target = main.rig.t_target; main.rig.dist = main.rig.t_dist; main.rig.yaw = main.rig.t_yaw; main.rig.pitch = main.rig.t_pitch
-	await _snap("v26_night_room.png", 14)
+	await _snap("v27_pigeon_feet_closeup.png", 12)
 
-	# 2. Закатное небо за окном и тёплый вечерний свет!
-	Game.state.settings["day_cycle"] = "evening"
-	main.world.apply_time_of_day(19.0)
-	await _snap("v26_sunset_window.png", 10)
+	# 3. Зоомагазин: 7×3 иконки окрасов, описание под ними, фиксированный 3/4 ракурс крыски!
+	main.hud._show_intro_customizer()
+	await _snap("v27_customizer_icons_34.png", 16)
 
-	# 3. Крупный план взаимодействия двух крысок днём: нос-к-носу, сердечки ♥, гибкие хвосты и 0 пересечений!
-	Game.state.settings["day_cycle"] = "day"
-	main.world.apply_time_of_day(13.5)
-	ra.show_heart(1.6)
-	rb.show_heart(1.6)
-	var mid := (ra.position + rb.position) * 0.5
-	main.rig.t_target = mid + Vector3(0.0, 0.55, 0.0)
-	main.rig.t_dist = 4.6
-	main.rig.t_yaw = 0.0
-	main.rig.t_pitch = 0.34
-	main.rig.target = main.rig.t_target; main.rig.dist = main.rig.t_dist; main.rig.yaw = main.rig.t_yaw; main.rig.pitch = main.rig.t_pitch
-	await _snap("v26_rats_interact_nocollide.png", 12)
+	# 4. Компактная 2-колоночная карточка питомца (всё влазит!)
+	main.hud.open_card(r1)
+	await _snap("v27_pet_card_full.png", 12)
+
+	# 5. Интерактивная тренировка трюка (на весь экран!)
+	TrickTraining.open_trick(main.hud, r1, "target")
+	await _snap("v27_trick_interactive.png", 12)
+	main.hud._close_modal()
+
+	# 6. Кат-сцена прибытия в картонном домике БЕЗ руки!
+	main.play_arrival_cutscene(r1)
+	main._cutscene_t = 2.65
+	await _snap("v27_cutscene_no_hand.png", 14)
 
 	get_tree().quit()

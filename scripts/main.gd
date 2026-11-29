@@ -495,11 +495,7 @@ func play_arrival_cutscene(r: Rat = null) -> void:
 	_cutscene_box = Items3D.carrier_box()
 	_cutscene_box.position = Vector3(5.8, 2.2, 6.4)
 	cutscene_root.add_child(_cutscene_box)
-
-	_cutscene_hand = Items3D.hand()
-	_cutscene_hand.scale = Vector3.ONE * 1.1
-	_cutscene_hand.position = _cutscene_box.position + Vector3(0.0, 2.0, 0.25)
-	cutscene_root.add_child(_cutscene_hand)
+	_cutscene_hand = null
 
 	r.position = _cutscene_box.position + Vector3(0.0, 0.22, 0.0)
 	r.yaw = 0.0
@@ -580,7 +576,6 @@ func _process(delta: float) -> void:
 		pos.y += sin(u * PI) * 0.65 + sin(u * PI * 3.0) * 0.08
 		_cutscene_box.position = pos
 		_cutscene_box.rotation.y = lerpf(-0.30, 0.38, u)
-		_cutscene_hand.position = pos + Vector3(0.0, 1.75, 0.25)
 		_cutscene_rat.position = pos + Vector3(0.0, 0.20, 0.0)
 		_cutscene_rat.yaw = -0.35
 	elif t < 3.1:
@@ -592,7 +587,6 @@ func _process(delta: float) -> void:
 			flap_back.rotation.x = lerpf(0.0, -2.05, u)
 		if flap_front:
 			flap_front.rotation.x = lerpf(0.0, 2.05, u)
-		_cutscene_hand.position = box_rest + Vector3(0.0, 1.75 + u * 2.2, 0.25 + u * 1.6)
 		_cutscene_rat.position = box_rest + Vector3(u * 0.25, 0.22 + u * 0.42, -u * 0.32)
 		_cutscene_rat.yaw = -0.35
 		_cutscene_rat.model.play_clip("Rear_Beg", 0.9)
@@ -635,7 +629,6 @@ func _process(delta: float) -> void:
 				hud.set_cutscene_text("%s уже осваивается в клетке! ♥" % _cutscene_rat.display_name())
 		var bpos := box_rest.lerp(box_exit, u)
 		_cutscene_box.position = bpos
-		_cutscene_hand.position = bpos + Vector3(0.0, 2.0, 0.25)
 	else:
 		_finish_arrival_cutscene()
 

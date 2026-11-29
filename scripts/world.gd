@@ -201,7 +201,7 @@ func set_background_offset(_yaw: float) -> void:
 # ---------------------------------------------------------------------
 func rebuild() -> void:
 	level = int(Game.state.cage.level)
-	H = 9.4 if level == 1 else 12.6
+	H = 6.8 if level == 1 else (9.6 if level == 2 else 12.6)
 	for r in [room_root, cage_root, items_root, pen_root, theme_root, markers_root]:
 		if r:
 			r.queue_free()
@@ -499,33 +499,45 @@ func _build_layout() -> void:
 	_slot("f3", Vector3(-1.3, 0, -1.5), "floor", Vector3(0, 0, 1.1), ["fw1", "fw2"], "cage", Vector2(2.9, 2.2))
 	_slot("f4", Vector3(-1.4, 0, 1.6), "floor", Vector3(0, 0, -1.1), ["fw1", "fw2"], "cage", Vector2(2.6, 2.2))
 	_slot("f5", Vector3(1.2, 0, 1.6), "floor", Vector3(0, 0, -1.1), ["fw2", "fw3"], "cage", Vector2(2.3, 2.0))
-	# пандус 1 (задняя стенка) → полка A
-	_n("r1b", Vector3(3.35, 0, -2.05)); _e("r1b", "fw3"); _e("r1b", "fw4")
-	_n("r1t", Vector3(-2.35, 3.6, -2.05)); _e("r1b", "r1t", "ramp")
-	_n("a2", Vector3(-2.9, 3.6, -1.9)); _e("r1t", "a2")
-	_n("a0", Vector3(-4.3, 3.6, -0.3)); _n("a1", Vector3(-3.2, 3.6, 1.0)); _n("a3", Vector3(-2.9, 3.6, 1.75)); _n("aw", Vector3(-5.15, 3.6, 0.4))
-	_e("a2", "a0"); _e("a0", "a1"); _e("a1", "a3"); _e("a0", "aw"); _e("a2", "a1")
-	_slot("sa1", Vector3(-4.5, 3.6, -1.65), "shelf", Vector3(0.4, 0, 1.15), ["a0", "a2"], "cage", Vector2(2.4, 1.5))
-	_slot("sa2", Vector3(-4.5, 3.6, 1.55), "shelf", Vector3(0.6, 0, -0.9), ["a1"], "cage", Vector2(2.4, 1.5))
-	# пандус 2 (спереди) → полка B
-	_n("r2b", Vector3(-2.35, 3.6, 1.75)); _e("a3", "r2b")
-	_n("r2t", Vector3(2.35, 6.8, 1.75)); _e("r2b", "r2t", "ramp")
-	_n("b0", Vector3(2.9, 6.8, 1.75)); _e("r2t", "b0")
-	_n("b1", Vector3(3.8, 6.8, 0.2)); _n("b2", Vector3(2.9, 6.8, -1.4)); _n("bw", Vector3(5.15, 6.8, 0.4))
-	_e("b0", "b1"); _e("b1", "b2"); _e("b1", "bw")
-	_slot("sb1", Vector3(4.55, 6.8, -1.65), "shelf", Vector3(-0.6, 0, 1.15), ["b1", "b2"], "cage", Vector2(2.4, 1.5))
-	_slot("sb2", Vector3(4.6, 6.8, 1.55), "shelf", Vector3(-0.8, 0, -0.8), ["b1", "b0"], "cage", Vector2(2.2, 1.4))
-	# подвесные места
-	var under_c := 9.9 if level >= 2 else H
-	_n("h1e", Vector3(-5.15, 6.55, 0.35)); _e("aw", "h1e", "climb")
-	_slot("h1", Vector3(-3.9, 6.5, 0.3), "hang", Vector3(0, 0.05, 0), ["h1e"], "cage", Vector2(9, 9), under_c)
-	_n("h2e", Vector3(1.7, 6.1, -1.0)); _e("b2", "h2e", "hop")
-	_slot("h2", Vector3(0.1, 5.9, -0.9), "hang", Vector3(0, 0.05, 0), ["h2e"], "cage", Vector2(9, 9), H)
-	# полка на правой стенке
-	_n("w1b", Vector3(5.1, 0, -0.35)); _e("w1b", "fw4"); _e("w1b", "drink")
-	_n("w1e", Vector3(5.15, 3.4, -0.35)); _e("w1b", "w1e", "climb")
-	_slot("w1", Vector3(5.0, 3.4, -1.1), "wall", Vector3(-0.1, 0, 0.2), ["w1e"], "cage", Vector2(9, 9), 0.0, PI / 2)
+	# Уровень 1 — чистая одноэтажная клетка (подвесные гамаки на потолке + настенная полка)
+	if level == 1:
+		_n("lw0", Vector3(-5.15, 0.0, 0.35)); _e("lw0", "fw0")
+		_n("h1e", Vector3(-5.15, 3.8, 0.35)); _e("lw0", "h1e", "climb")
+		_slot("h1", Vector3(-3.6, 3.8, 0.25), "hang", Vector3(0, 0.05, 0), ["h1e"], "cage", Vector2(9, 9), H)
+		_n("rw0", Vector3(5.15, 0.0, -0.35)); _e("rw0", "fw4"); _e("rw0", "drink")
+		_n("h2e", Vector3(5.15, 3.8, -0.35)); _e("rw0", "h2e", "climb")
+		_slot("h2", Vector3(2.2, 3.8, -0.8), "hang", Vector3(0, 0.05, 0), ["h2e"], "cage", Vector2(9, 9), H)
+		_n("w1e", Vector3(5.15, 2.8, -0.35)); _e("rw0", "w1e", "climb")
+		_slot("w1", Vector3(5.0, 2.8, -1.1), "wall", Vector3(-0.1, 0, 0.2), ["w1e"], "cage", Vector2(9, 9), 0.0, PI / 2)
+	# Уровень 2+ — появляется 2-й этаж (полка A и пандус 1!)
 	if level >= 2:
+		_n("r1b", Vector3(3.35, 0, -2.05)); _e("r1b", "fw3"); _e("r1b", "fw4")
+		_n("r1t", Vector3(-2.35, 3.6, -2.05)); _e("r1b", "r1t", "ramp")
+		_n("a2", Vector3(-2.9, 3.6, -1.9)); _e("r1t", "a2")
+		_n("a0", Vector3(-4.3, 3.6, -0.3)); _n("a1", Vector3(-3.2, 3.6, 1.0)); _n("a3", Vector3(-2.9, 3.6, 1.75)); _n("aw", Vector3(-5.15, 3.6, 0.4))
+		_e("a2", "a0"); _e("a0", "a1"); _e("a1", "a3"); _e("a0", "aw"); _e("a2", "a1")
+		_slot("sa1", Vector3(-4.5, 3.6, -1.65), "shelf", Vector3(0.4, 0, 1.15), ["a0", "a2"], "cage", Vector2(2.4, 1.5))
+		_slot("sa2", Vector3(-4.5, 3.6, 1.55), "shelf", Vector3(0.6, 0, -0.9), ["a1"], "cage", Vector2(2.4, 1.5))
+		var under_c := 9.9 if level >= 3 else H
+		_n("h1e", Vector3(-5.15, 6.55, 0.35)); _e("aw", "h1e", "climb")
+		_slot("h1", Vector3(-3.9, 6.5, 0.3), "hang", Vector3(0, 0.05, 0), ["h1e"], "cage", Vector2(9, 9), under_c)
+		_n("w1b", Vector3(5.1, 0, -0.35)); _e("w1b", "fw4"); _e("w1b", "drink")
+		_n("w1e", Vector3(5.15, 3.4, -0.35)); _e("w1b", "w1e", "climb")
+		_slot("w1", Vector3(5.0, 3.4, -1.1), "wall", Vector3(-0.1, 0, 0.2), ["w1e"], "cage", Vector2(9, 9), 0.0, PI / 2)
+		if level == 2:
+			_n("h2e", Vector3(5.15, 6.2, -0.35)); _e("w1e", "h2e", "climb")
+			_slot("h2", Vector3(2.2, 6.2, -0.8), "hang", Vector3(0, 0.05, 0), ["h2e"], "cage", Vector2(9, 9), H)
+	# Уровень 3 — Королевский трёхэтажный особняк (полка B, полка C и верхние пандусы!)
+	if level >= 3:
+		_n("r2b", Vector3(-2.35, 3.6, 1.75)); _e("a3", "r2b")
+		_n("r2t", Vector3(2.35, 6.8, 1.75)); _e("r2b", "r2t", "ramp")
+		_n("b0", Vector3(2.9, 6.8, 1.75)); _e("r2t", "b0")
+		_n("b1", Vector3(3.8, 6.8, 0.2)); _n("b2", Vector3(2.9, 6.8, -1.4)); _n("bw", Vector3(5.15, 6.8, 0.4))
+		_e("b0", "b1"); _e("b1", "b2"); _e("b1", "bw")
+		_slot("sb1", Vector3(4.55, 6.8, -1.65), "shelf", Vector3(-0.6, 0, 1.15), ["b1", "b2"], "cage", Vector2(2.4, 1.5))
+		_slot("sb2", Vector3(4.6, 6.8, 1.55), "shelf", Vector3(-0.8, 0, -0.8), ["b1", "b0"], "cage", Vector2(2.2, 1.4))
+		_n("h2e", Vector3(1.7, 6.1, -1.0)); _e("b2", "h2e", "hop")
+		_slot("h2", Vector3(0.1, 5.9, -0.9), "hang", Vector3(0, 0.05, 0), ["h2e"], "cage", Vector2(9, 9), H)
 		_n("r3b", Vector3(2.35, 6.8, -2.05)); _e("r3b", "b2")
 		_n("r3t", Vector3(-2.35, 10.0, -2.05)); _e("r3b", "r3t", "ramp")
 		_n("c2", Vector3(-2.9, 10.0, -1.9)); _e("r3t", "c2")
@@ -714,7 +726,7 @@ func _build_cage() -> void:
 		back_t.append(Transform3D(Basis.from_scale(Vector3(1, H - 0.4, 1)), Vector3(-HALF_X - 0.04, (H + 0.4) * 0.5, z)))
 		back_t.append(Transform3D(Basis.from_scale(Vector3(1, H - 0.4, 1)), Vector3(HALF_X + 0.04, (H + 0.4) * 0.5, z)))
 	# Горизонтальные поперечины жёсткости на задней и боковых стенках (масштаб по локальной оси Y ДО поворота!)
-	var rail_ys := [3.6, 6.8] if level == 1 else [3.6, 6.8, 10.0]
+	var rail_ys := [3.6] if level == 1 else ([3.6, 6.8] if level == 2 else [3.6, 6.8, 10.0])
 	var horiz_x := Basis(Vector3.FORWARD, PI / 2) * Basis.from_scale(Vector3(1, HALF_X * 2.0, 1))
 	var horiz_z := Basis(Vector3.RIGHT, PI / 2) * Basis.from_scale(Vector3(1, HALF_Z * 2.0, 1))
 	for ry in rail_ys:
@@ -769,13 +781,14 @@ func _build_cage() -> void:
 		fairy_light.light_energy = 0.15
 		cage_root.add_child(fairy_light)
 
-	# Полки (сплошные, с бортиком) и пандусы с поперечными рейками
+	# Полки (сплошные, с бортиком) и пандусы — Ур. 1: 1-этажная клетка, Ур. 2: 2-й этаж, Ур. 3: 3-й этаж!
 	var wood := Items3D.mat(Color(0.76, 0.59, 0.39), 0.72, "wood")
-	_shelf(Vector3(-4.1, 3.6, -0.25), Vector2(3.5, 5.2), wood)
-	_shelf(Vector3(4.1, 6.8, -0.25), Vector2(3.5, 5.2), wood)
-	_ramp(Vector3(3.35, 0, -2.05), Vector3(-2.4, 3.6, -2.05), wood)
-	_ramp(Vector3(-2.4, 3.6, 1.75), Vector3(2.4, 6.8, 1.75), wood)
 	if level >= 2:
+		_shelf(Vector3(-4.1, 3.6, -0.25), Vector2(3.5, 5.2), wood)
+		_ramp(Vector3(3.35, 0, -2.05), Vector3(-2.4, 3.6, -2.05), wood)
+	if level >= 3:
+		_shelf(Vector3(4.1, 6.8, -0.25), Vector2(3.5, 5.2), wood)
+		_ramp(Vector3(-2.4, 3.6, 1.75), Vector3(2.4, 6.8, 1.75), wood)
 		_shelf(Vector3(-4.1, 10.0, -0.25), Vector2(3.5, 5.2), wood)
 		_ramp(Vector3(2.4, 6.8, -2.05), Vector3(-2.4, 10.0, -2.05), wood)
 

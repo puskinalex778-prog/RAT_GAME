@@ -43,8 +43,8 @@ func _build_model() -> void:
 	if _pigeon_ps:
 		var inst := _pigeon_ps.instantiate() as Node3D
 		inst.scale = Vector3.ONE * PIGEON_SCALE
-		# Поднимаем на высоту лапок (raw min.y ≈ -0.195)
-		inst.position = Vector3(0.0, 0.27, 0.0)
+		# Лапки голубя ровно стоят на поверхности стола/комода/крыши (не парит в воздухе!)
+		inst.position = Vector3(0.0, 0.05, 0.0)
 		model_root.add_child(inst)
 		var stack: Array = [inst]
 		while not stack.is_empty():
@@ -93,20 +93,20 @@ func setup_visit(world_h: float, mode: int) -> void:
 	_happy_t = 0.0
 	match anim_mode:
 		0:
-			# На дубовом комоде справа от клетки — танец!
-			_base_pos = Vector3(6.85, World.CABINET_TOP_Y, 2.55)
+			# Ровно на столешнице дубового комода справа от клетки — танец!
+			_base_pos = Vector3(6.72, World.CABINET_TOP_Y, 1.85)
 			_base_yaw = -0.35
 		1:
-			# На круглом столике справа — клюёт 3D-семечки!
-			_base_pos = Vector3(11.35, World.FLOOR_Y + 3.42, -1.05)
+			# Ровно на столешнице круглого столика справа (высота верха стола = FLOOR_Y + 3.41) — клюёт 3D-семечки!
+			_base_pos = Vector3(11.35, World.FLOOR_Y + 3.41, -1.35)
 			_base_yaw = -0.55
 		2:
-			# На крыше клетки — энергичный танец с подпрыгиваниями!
-			_base_pos = Vector3(2.9, world_h + 0.05, 0.35)
+			# На крыше клетки — энергичный танец!
+			_base_pos = Vector3(2.9, world_h + 0.02, 0.35)
 			_base_yaw = -0.20
 		_:
-			# На дубовом комоде слева от клетки — спокойное воркование!
-			_base_pos = Vector3(-6.85, World.CABINET_TOP_Y, 2.45)
+			# Ровно на столешнице дубового комода слева от клетки — спокойное воркование!
+			_base_pos = Vector3(-6.72, World.CABINET_TOP_Y, 1.85)
 			_base_yaw = 0.42
 	position = _base_pos
 	rotation = Vector3(0.0, _base_yaw, 0.0)
@@ -200,18 +200,18 @@ func _process(delta: float) -> void:
 		return
 
 	match anim_mode:
-		0: # Танец
-			model_root.position.y = absf(sin(_t * 5.2)) * 0.12
+		0: # Танец — лапки стоят на столе!
+			model_root.position.y = 0.0
 			model_root.rotation.y = sin(_t * 2.4) * 0.32
 			model_root.rotation.x = 0.0
 		1: # Клюёт семечки
 			var peck := maxf(0.0, sin(_t * 6.2))
 			model_root.position.y = 0.0
-			model_root.rotation.x = peck * 0.52
+			model_root.rotation.x = peck * 0.46
 			model_root.rotation.y = sin(_t * 1.4) * 0.25
-		2: # Энергичный танец + периодический оборот
-			model_root.position.y = absf(sin(_t * 7.5)) * 0.28
-			model_root.rotation.y = sin(_t * 3.5) * 0.55
+		2: # Энергичный танец с редкими лёгкими прыжками
+			model_root.position.y = maxf(0.0, sin(_t * 6.0) - 0.55) * 0.35
+			model_root.rotation.y = sin(_t * 3.2) * 0.50
 			model_root.rotation.x = 0.0
 		_: # Спокойное воркование и осмотр комнаты
 			model_root.position.y = 0.0

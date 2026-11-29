@@ -54,7 +54,7 @@ func new_state() -> Dictionary:
 			"leftovers": 0,
 		},
 		"placed": {"f1": {"item": "wood_house", "color": 0, "rot": 0}, "h1": {"item": "hammock", "color": 0, "rot": 0},
-			"sa1": {"item": "chew_sticks", "color": 0, "rot": 0}, "sb1": {"item": "nesting_paper", "color": 0, "rot": 0}},
+			"f3": {"item": "chew_sticks", "color": 0, "rot": 0}, "f2": {"item": "nesting_paper", "color": 0, "rot": 0}},
 		"inventory": {"sleeping_pouch": 1},
 		"food": {"pellets": 6, "veg": 4, "fruit": 3, "seeds": 4, "drops": 3, "treat": 8, "bedding": 4},
 		"theme": "scandi", "owned_themes": ["scandi"], "playpen": false, "pen_safe": false,
@@ -1178,7 +1178,8 @@ func check_pigeon_visit() -> Dictionary:
 		return {"active": true, "mode": int(pv.mode), "fed": bool(pv.fed)}
 	if int(pv.visits_today) < int(pv.max_today) and t >= float(pv.next_at):
 		pv.visits_today = int(pv.visits_today) + 1
-		pv.active_until = t + 240.0 # Гостит 4 минуты
+		# Голубь гостит случайное время, но не дольше 1 минуты (24–56 сек)!
+		pv.active_until = t + rng.randf_range(24.0, 56.0)
 		pv.next_at = t + rng.randf_range(5.0 * 3600.0, 7.5 * 3600.0) # Второй визит через 5–7.5 часов
 		pv.mode = (int(pv.mode) + rng.randi_range(1, 3)) % 4
 		pv.fed = false

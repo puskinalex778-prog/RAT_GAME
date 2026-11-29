@@ -47,10 +47,10 @@ func pan(dx: float, dy: float) -> void:
 func focus_area(area: String) -> void:
 	follow = null
 	pet_level = false
-	home = Vector3(1.1, 3.6 if (world == null or world.level == 1) else 5.0, 0.0) if area == "cage" else World.PEN_C + Vector3(0, 1.4, 0)
-	home_dist = 19.5 if area == "cage" else 15.0
-	if world and world.level >= 2 and area == "cage":
-		home_dist = 22.5
+	var lv := 1 if world == null else world.level
+	var hy := 2.45 if lv == 1 else (3.75 if lv == 2 else 5.1)
+	home = Vector3(1.1, hy, 0.0) if area == "cage" else World.PEN_C + Vector3(0, 1.4, 0)
+	home_dist = (17.2 if lv == 1 else (19.6 if lv == 2 else 22.5)) if area == "cage" else 15.0
 	t_target = home
 	t_dist = home_dist
 
