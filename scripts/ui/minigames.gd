@@ -21,7 +21,7 @@ static func _rat_colors() -> Dictionary:
 #  ХАБ МИНИ-ИГР
 # =====================================================================
 static func open_hub(hud: HUD) -> void:
-	Sfx.play_voice_once("tut_games")
+	Sfx.play_voice_first_or_comment("tut_games", 120.0, true)
 	var body := hud._open_modal("Мини-игры с крысками 🎮", Vector2(960, 590))
 	body.add_child(UI.lbl("Играй вместе с питомцами — зарабатывай монеты, повышай радость и выполняй ежедневные задания!", 18, UI.SAGE_D, true, true))
 
@@ -1382,7 +1382,7 @@ class ShellGame3DStage extends SubViewportContainer:
 					cups[ball_cup].position.y = lerpf(0.02, 0.78, smoothstep(0.65, 1.10, reveal_t))
 
 static func open_shells(hud: HUD) -> void:
-	Sfx.play_voice_once("game_shells")
+	Sfx.play_voice_first_or_comment("game_shells", 90.0, true)
 	var body := hud._open_fullscreen_modal("Напёрстки с крыской (3D) 🎩")
 	var stats := {"rounds": 0, "rat_wins": 0, "player_wins": 0}
 	var top := UI.hb(14)
@@ -1463,10 +1463,10 @@ static func open_shells(hud: HUD) -> void:
 		score_lbl.text = "Раундов: %d • Крыска угадала: %d • Перехитрил(а): %d" % [int(stats.rounds), int(stats.rat_wins), int(stats.player_wins)]
 		if rat_won:
 			hint.text = "🎉 %s выбрал(а) стакан %d и НАШЁЛ(ЛА) шарик! Умница! +%d монет и +доверие!" % [stage.rat_name, pick_sl + 1, coins]
-			Sfx.play_voice("shells_win", false)
+			Sfx.play_voice_comment("shells_win", 3.0, true)
 		else:
 			hint.text = "😄 %s выбрал(а) стакан %d (пусто!), а шарик был под %d! Ты перехитрил(а) питомца! +%d монет!" % [stage.rat_name, pick_sl + 1, ball_sl + 1, coins]
-			Sfx.play_voice("shells_miss", false)
+			Sfx.play_voice_comment("shells_miss", 3.0, true)
 		again_btn.visible = true
 		shuf_btns.visible = false
 		hide_btns.visible = false

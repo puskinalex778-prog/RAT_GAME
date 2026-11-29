@@ -674,7 +674,7 @@ func _arrive() -> void:
 			Game.add_diary_entry(data, "Утащил(а) %s в свой уютный домик!" % dl)
 			if Game.rng.randf() < 0.55:
 				say_once("%s утащил(а) %s в домик — обустраивает тайничок!" % [display_name(), dl])
-				Sfx.play_voice("stash_house", false)
+				Sfx.play_voice_comment("stash_house", 65.0, false)
 			_set_activity("groom_face", 3.2)
 		"tunnel":
 			var sid: String = goal.get("slot", "")
@@ -909,7 +909,7 @@ func cmd_release() -> void:
 func _receive_treat() -> String:
 	var msg := Game.hand_treat(data)
 	world.show_hand(Vector3.ZERO, false)
-	Sfx.play_voice("treat_give", false)
+	Sfx.play_voice_comment("treat_give", 35.0, false)
 	# ~52% — утаскивает лакомство во рту в домик или укромный уголок и хрумкает там!
 	var ar := area()
 	var hides := world.occupied_slots(ar, func(it): return it.kind == "hide")
@@ -972,7 +972,7 @@ func cmd_pet(amount: float) -> String:
 		Game.vibrate(18)
 		Game.earn(2, "pet_" + str(data.id), 45.0)
 		Sfx.play("squeak", 1.05 + Game.rng.randf() * 0.2)
-		Sfx.play_voice("pet_happy", false)
+		Sfx.play_voice_comment("pet_happy", 45.0, false)
 		# Настоящее «бруксение и богглинг» при высоком доверии (>= 55%)!
 		if float(data.trust) >= 55.0 and Game.rng.randf() < 0.35:
 			spawn_pet_emoji("🎵")

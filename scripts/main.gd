@@ -261,7 +261,7 @@ func _tap(pos: Vector2) -> void:
 			var msg := world.pigeon.trigger_happy_dance()
 			var bonus := Game.reward_pigeon_visit()
 			Sfx.play("sparkle" if bonus else "pop")
-			Sfx.play_voice("pigeon_visit", false)
+			Sfx.play_voice_comment("pigeon_visit", 35.0, false)
 			hud.toast(msg + (" +10 монет!" if bonus else ""))
 			hud.refresh_soft()
 			return

@@ -17,3 +17,4 @@
 - pet_happy.mp3
 - stash_house.mp3
 - pigeon_visit.mp3
+- adopt_new_pet.mp3

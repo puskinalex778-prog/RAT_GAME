@@ -1,12 +1,13 @@
 extends Node
 ## Музыка, звуковые эффекты и голосовая озвучка обучения/комментариев (шины Music, SFX и Voice).
-## Озвучка автоматически подхватывает файлы из res://assets/audio/voice/<id>.ogg / .mp3 / .wav (например из Fish Audio)!
+## Озвучка автоматически подхватывает файлы из res://assets/audio/voice/<id>.mp3 / .ogg / .wav!
 
 const SOUNDS := ["squeak", "coin", "click", "pop", "chime", "water", "crunch", "call", "shutter", "sparkle", "swish"]
-const VOICE_EXTS := ["ogg", "mp3", "wav"]
+const VOICE_EXTS := ["mp3", "ogg", "wav"]
 
 var streams := {}
 var voice_cache := {}
+var _voice_cd := {}
 var players: Array[AudioStreamPlayer] = []
 var music: AudioStreamPlayer
 var voice_player: AudioStreamPlayer
@@ -49,7 +50,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if music and is_instance_valid(music):
-		var want_db := -11.5 if is_voice_playing() else _music_target_db
+		var want_db := -12.0 if is_voice_playing() else _music_target_db
 		music.volume_db = lerpf(music.volume_db, want_db, minf(1.0, delta * 5.0))
 
 func play(name: String, pitch := 1.0) -> void:
@@ -69,12 +70,14 @@ func _load_voice_stream(id: String) -> AudioStream:
 		if ResourceLoader.exists(path):
 			var st := load(path) as AudioStream
 			if st:
+				if st is AudioStreamMP3:
+					st.loop = false
 				voice_cache[id] = st
 				return st
 	voice_cache[id] = null
 	return null
 
-## Проиграть голосовой комментарий по ID (если файл присутствует в assets/audio/voice/)
+## Прямой запуск голосового клипа по ID (внутренний/базовый метод)
 func play_voice(id: String, interrupt := true) -> bool:
 	if id == "" or voice_player == null:
 		return false
@@ -86,14 +89,35 @@ func play_voice(id: String, interrupt := true) -> bool:
 	voice_player.stop()
 	voice_player.stream = st
 	voice_player.play()
+	_voice_cd[id] = Time.get_ticks_msec() / 1000.0
 	return true
 
-## Проиграть обучающий комментарий 1 раз за сохранение
+## Обязательная обучающая фраза: звучит СТРОГО 1 раз при первом знакомстве (даже если комментарии отключены)
 func play_voice_once(id: String) -> bool:
 	if Game.flag("voice_" + id):
 		return false
 	Game.state.flags["voice_" + id] = true
 	return play_voice(id, true)
+
+## Обязательная при первом знакомстве + повторяется в процессе игры (с кулдауном), если включены «Голосовые комментарии в игре»
+func play_voice_first_or_comment(id: String, cooldown_s := 90.0, interrupt := true) -> bool:
+	if not Game.flag("voice_" + id):
+		Game.state.flags["voice_" + id] = true
+		return play_voice(id, true)
+	return play_voice_comment(id, cooldown_s, interrupt)
+
+## Игровой комментарий во время игры: звучит с кулдауном, можно отключить в Настройках («Голосовые комментарии в игре»)
+func play_voice_comment(id: String, cooldown_s := 30.0, interrupt := false) -> bool:
+	var enabled := true
+	if not Game.state.is_empty():
+		var v = Game.setting("voice_comments")
+		enabled = true if v == null else bool(v)
+	if not enabled:
+		return false
+	var now_s := Time.get_ticks_msec() / 1000.0
+	if now_s - float(_voice_cd.get(id, -9999.0)) < cooldown_s:
+		return false
+	return play_voice(id, interrupt)
 
 func stop_voice() -> void:
 	if voice_player and voice_player.playing:

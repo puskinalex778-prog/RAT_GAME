@@ -285,9 +285,27 @@ func _run() -> void:
 	w.call("trigger_drawer_secret")
 	w.call("_process", 0.2)
 
-	# v2.9 проверки: Напёрстки (3D), 3D-наряды, дневник, тайник в домике, спрыгивание с прутьев, движок озвучки Voice
+	# v2.9 проверки: Напёрстки (3D), 3D-наряды, дневник, тайник в домике, спрыгивание с прутьев, все 18 голосовых файлов Fish Audio
 	_req(AudioServer.get_bus_index("Voice") >= 0, "Voice audio bus missing")
 	_req(not Sfx.call("play_voice", "nonexistent_voice_clip"), "play_voice should return false for missing clip")
+	var all_voices := [
+		"intro_welcome", "intro_choose_rat", "intro_arrival",
+		"tut_pet_rat", "tut_cage", "tut_care", "tut_shop", "tut_decor", "tut_tricks",
+		"tut_games", "game_shells", "shells_win", "shells_miss",
+		"treat_give", "pet_happy", "stash_house", "pigeon_visit", "adopt_new_pet",
+	]
+	for vid in all_voices:
+		_req(Sfx.call("play_voice", vid, true), "Voice clip failed to load/play: " + vid)
+	Sfx.call("stop_voice")
+	# Проверка логики 1-разового обучения vs отключаемых игровых комментариев
+	Game.call("set_setting", "voice_comments", false)
+	_req(not Sfx.call("play_voice_comment", "pet_happy", 0.0, true), "play_voice_comment should respect voice_comments=false")
+	_req(Sfx.call("play_voice_once", "intro_welcome"), "play_voice_once must play on first encounter even when comments=false")
+	_req(not Sfx.call("play_voice_once", "intro_welcome"), "play_voice_once must NOT repeat on second call")
+	_req(Sfx.call("play_voice_first_or_comment", "adopt_new_pet", 0.0, true), "play_voice_first_or_comment must play first time")
+	_req(not Sfx.call("play_voice_first_or_comment", "adopt_new_pet", 0.0, true), "play_voice_first_or_comment should stop repeating when comments=false")
+	Game.call("set_setting", "voice_comments", true)
+	Sfx.call("stop_voice")
 	_req(Game.call("buy_accessory", "crown"), "buy_accessory('crown') failed")
 	Game.call("equip_accessory", r0, "crown")
 	main.call("refresh_rat_model", int(r0.id))

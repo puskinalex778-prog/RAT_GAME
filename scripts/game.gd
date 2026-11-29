@@ -67,7 +67,7 @@ func new_state() -> Dictionary:
 		"counters": {"pets": 0, "photos": 0, "tricks": 0, "cleans": 0, "days": 0, "best_bond": 0, "max_trust": 0, "games": 0},
 		"days_seen": [], "coin_cd": {}, "treat_log": [], "clean_log": [],
 		"album": [],
-		"settings": {"music": 0.6, "sfx": 0.8, "voice": 0.9, "vibration": true, "reduced_motion": false, "quality": 1, "fps60": true,
+		"settings": {"music": 0.6, "sfx": 0.8, "voice": 0.9, "voice_comments": true, "vibration": true, "reduced_motion": false, "quality": 1, "fps60": true,
 			"comfort": true, "breeding": false, "aging": true, "death": false, "lifespan_hours": 720.0, "creative": false, "hints": true, "photo_ui": false, "interactive_care": true, "day_cycle": "realtime"},
 		"intro_done": false,
 	}

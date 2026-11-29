@@ -1208,6 +1208,7 @@ func _process(delta: float) -> void:
 			if act and not _pigeon_active:
 				_pigeon_active = true
 				pigeon.setup_visit(H, int(pv.get("mode", 0)))
+				Sfx.play_voice_comment("pigeon_visit", 60.0, false)
 			elif not act and _pigeon_active:
 				_pigeon_active = false
 				pigeon.visible = false
