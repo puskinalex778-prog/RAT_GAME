@@ -101,19 +101,19 @@ func _run() -> void:
 	await _snap(out_dir + "v29_stash_and_carry.png", 16)
 	r1.model.drop_held()
 
-	# 5. Спрыгивание с вертикальных прутьев перед самым полом (голова строго над полом, НЕ проваливается!)
+	# 5. Спрыгивание с вертикальных прутьев у самого низа НОСОМ ВПЕРЁД (голова над полом, невысокий мягкий прыжок!)
 	r1.seg_type = "climb"
 	r1.seg_from = Vector3(-5.60, 3.8, 0.35)
 	r1.seg_to = Vector3(-5.60, 0.0, 0.35)
 	r1.seg_len = 3.8
-	r1.seg_t = 0.78
+	r1.seg_t = 0.89
 	r1.moving = true
 	r1.controlled = ""
 	r1._move(0.01)
 	r1.moving = false; r1.controlled = "show"
 	r1.basis = (Basis(Vector3.UP, r1.yaw) * Basis(Vector3.RIGHT, r1.pitch)).orthonormalized()
-	main.rig.t_target = r1.position + Vector3(0.3, 0.2, 0.0)
-	main.rig.t_dist = 4.8; main.rig.t_yaw = 0.25; main.rig.t_pitch = 0.14
+	main.rig.t_target = r1.position + Vector3(0.45, 0.15, 0.0)
+	main.rig.t_dist = 4.6; main.rig.t_yaw = 0.22; main.rig.t_pitch = 0.14
 	main.rig.target = main.rig.t_target; main.rig.dist = main.rig.t_dist; main.rig.yaw = main.rig.t_yaw; main.rig.pitch = main.rig.t_pitch
 	await _snap(out_dir + "v29_climb_jumpoff.png", 16)
 

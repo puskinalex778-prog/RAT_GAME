@@ -351,26 +351,32 @@ func _move(dt: float) -> void:
 	var p := seg_from.lerp(seg_to, smooth_t)
 	var d := seg_to - seg_from
 	var flat := Vector2(d.x, d.z)
+	var climb_desc := (seg_type == "climb" and d.y < -0.25)
+	var jump_h := minf(0.68, absf(d.y) * 0.30) if climb_desc else 0.0
+	var jump_t0 := (1.0 - jump_h / maxf(0.3, absf(d.y))) if climb_desc else 1.0
 	if seg_type == "hop":
 		p.y += sin(t * PI) * 0.72
-	elif seg_type == "climb" and d.y < -0.25 and t > 0.64:
-		# Спускаясь по прутьям вниз, перед самым низом крыска спрыгивает в клетку на лапки — голова не проваливается под пол!
-		var ju := clampf((t - 0.64) / 0.36, 0.0, 1.0)
-		var inward := -signf(seg_from.x) * 0.92
-		p.x += inward * sin(ju * PI * 0.65)
-		p.y = maxf(seg_to.y, p.y + sin(ju * PI) * 0.52)
+	elif climb_desc and t > jump_t0:
+		# У самого низа (~0.68 над полом) крыска разворачивается НОСОМ внутрь клетки и невысоко спрыгивает на лапки!
+		var ju := clampf((t - jump_t0) / maxf(0.05, 1.0 - jump_t0), 0.0, 1.0)
+		var inward_dir := -signf(seg_from.x)
+		p.x = seg_from.x + inward_dir * 0.82 * smoothstep(0.0, 1.0, ju)
+		p.y = maxf(seg_to.y, lerpf(seg_to.y + jump_h, seg_to.y, ju) + sin(ju * PI) * 0.12)
 	global_position = p
 
 	if seg_type == "climb":
-		yaw = PI / 2.0 if seg_to.x < 0.0 else -PI / 2.0
+		var wall_yaw := PI / 2.0 if seg_to.x < 0.0 else -PI / 2.0
 		if d.y > 0.0:
+			yaw = wall_yaw
 			pitch = 1.25
+		elif climb_desc and t > jump_t0:
+			# Прыгаем строго НОСОМ ВПЕРЁД внутрь клетки (никакого прыжка попкой вперёд!)
+			var ju2 := clampf((t - jump_t0) / maxf(0.05, 1.0 - jump_t0), 0.0, 1.0)
+			yaw = lerp_angle(wall_yaw, -wall_yaw, smoothstep(0.0, 0.22, ju2))
+			pitch = lerpf(-0.18, 0.0, ju2)
 		else:
-			# Плавно выравниваемся горизонтально перед прыжком на пол!
-			pitch = lerpf(-1.12, 0.0, smoothstep(0.52, 0.78, t))
-			if t > 0.64:
-				var ju2 := clampf((t - 0.64) / 0.36, 0.0, 1.0)
-				yaw = lerp_angle(yaw, -yaw, ju2 * 0.55)
+			yaw = wall_yaw
+			pitch = lerpf(-1.05, -0.25, smoothstep(maxf(0.0, jump_t0 - 0.14), jump_t0, t))
 	else:
 		if flat.length() > 0.02:
 			var desired_yaw := atan2(-d.x, -d.z)
