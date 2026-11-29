@@ -297,11 +297,14 @@ func _run() -> void:
 	for vid in all_voices:
 		_req(Sfx.call("play_voice", vid, true), "Voice clip failed to load/play: " + vid)
 	Sfx.call("stop_voice")
-	# Проверка логики 1-разового обучения vs отключаемых игровых комментариев
+	# Проверка логики 1-разового обучения vs отключаемых игровых комментариев (независимо от save.json!)
+	var flags_d: Dictionary = Game.get("state").get("flags", {})
+	flags_d.erase("voice_tut_decor")
+	flags_d.erase("voice_adopt_new_pet")
 	Game.call("set_setting", "voice_comments", false)
 	_req(not Sfx.call("play_voice_comment", "pet_happy", 0.0, true), "play_voice_comment should respect voice_comments=false")
-	_req(Sfx.call("play_voice_once", "intro_welcome"), "play_voice_once must play on first encounter even when comments=false")
-	_req(not Sfx.call("play_voice_once", "intro_welcome"), "play_voice_once must NOT repeat on second call")
+	_req(Sfx.call("play_voice_once", "tut_decor"), "play_voice_once must play on first encounter even when comments=false")
+	_req(not Sfx.call("play_voice_once", "tut_decor"), "play_voice_once must NOT repeat on second call")
 	_req(Sfx.call("play_voice_first_or_comment", "adopt_new_pet", 0.0, true), "play_voice_first_or_comment must play first time")
 	_req(not Sfx.call("play_voice_first_or_comment", "adopt_new_pet", 0.0, true), "play_voice_first_or_comment should stop repeating when comments=false")
 	Game.call("set_setting", "voice_comments", true)
