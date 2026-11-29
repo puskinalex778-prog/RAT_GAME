@@ -203,10 +203,35 @@ func _process(delta: float) -> void:
 				_choose_utility_action()
 
 	_separate_from_peers(dt)
+	if model:
+		model.is_climbing = (moving and seg_type == "climb") or absf(pitch) > 0.65
 	_orient(dt)
 
-func show_heart(dur := 1.9) -> void:
+func show_heart(dur := 1.9, symbol := "♥") -> void:
 	_heart_t = maxf(_heart_t, dur)
+	if heart_lbl:
+		heart_lbl.text = symbol
+
+## Всплывающие сердечки и радостные смайлики при поглаживании пальцем!
+func spawn_pet_emoji(sym_override := "") -> void:
+	var pool := ["♥", "💕", "🥰", "😊", "💛", "✨"]
+	var sym: String = sym_override if sym_override != "" else pool[Game.rng.randi() % pool.size()]
+	show_heart(1.6, sym)
+	var fl := Label3D.new()
+	fl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	fl.font_size = 56
+	fl.text = sym
+	fl.modulate = Color(1.0, 0.42, 0.54, 0.98) if sym in ["♥", "💕"] else Color(1.0, 0.94, 0.72, 0.98)
+	fl.outline_size = 8
+	fl.outline_modulate = Color(0.28, 0.16, 0.12, 0.85)
+	fl.no_depth_test = true
+	fl.position = Vector3(Game.rng.randf_range(-0.68, 0.68), Game.rng.randf_range(1.38, 1.85), Game.rng.randf_range(-0.28, 0.28))
+	add_child(fl)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(fl, "position:y", fl.position.y + 1.15, 1.25).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(fl, "modulate:a", 0.0, 1.25).set_delay(0.25)
+	tw.chain().tween_callback(fl.queue_free)
 
 ## Жёсткое мягкое разделение коллизий между крысками, чтобы их 3D-тела и текстуры НИКОГДА не пересекались!
 func _separate_from_peers(dt: float) -> void:
@@ -576,9 +601,11 @@ func _arrive() -> void:
 				spot = sid
 				var sp: Vector3 = world.slots[sid].pos
 				var occ := _slot_occupants(sid)
-				var side_off := (-0.62 if occ == 0 else (0.62 if occ == 1 else 0.0))
-				global_position = sp + Vector3(side_off, -0.35, 0.0)
+				var side_off := (-0.55 if occ == 0 else (0.55 if occ == 1 else 0.0))
+				# Крыска уютно лежит ВНУТРИ провисшей чаши гамака (не торчит снизу и не парит!)
+				global_position = sp + Vector3(side_off, -0.32, 0.0)
 				model.set_blob(false)
+				world.set_hammock_sag(sid, true)
 				if occ > 0:
 					show_heart(2.0)
 			_set_activity("sleep_hammock", Game.rng.randf_range(12.0, 22.0), {"sleep_clip": "sleep_curl" if Game.rng.randf() < 0.58 else "sleep_loaf"})
@@ -705,11 +732,15 @@ func _finish_activity() -> void:
 		_partner._partner = null
 		_partner = null
 	if spot != "" and world.slots.has(spot) and is_sleeping():
-		# Плавно спускаемся с гамака на точку доступа
+		var old_spot := spot
+		# Плавно спускаемся с гамака на точку доступа и возвращаем провис гамака если пуст
 		var acc: String = world.slots[spot].acc
 		if world.nodes.has(acc):
 			global_position = world.nodes[acc]
 		model.set_blob(true)
+		spot = ""
+		if _slot_occupants(old_spot) == 0:
+			world.set_hammock_sag(old_spot, false)
 	spot = ""
 	activity = "idle"
 	model.walk_rate = 0.0
@@ -858,6 +889,8 @@ func cmd_pet(amount: float) -> String:
 	Game.set_flag("hand_approach")
 	if model:
 		model.trigger_tail_wiggle(1.8)
+	if amount >= 0.45 or Game.rng.randf() < 0.28:
+		spawn_pet_emoji()
 	data.comfort = minf(100.0, float(data.comfort) + 1.5)
 	data.stress = maxf(0.0, float(data.stress) - 1.5)
 	if amount >= 1.0:

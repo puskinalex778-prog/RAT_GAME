@@ -52,6 +52,7 @@ var _tail_flick_dir := 1.0
 var _tail_rest_side := 1.0
 var _prev_root_pos := Vector3.ZERO
 var _happy_wiggle_t := 0.0
+var is_climbing := false
 
 static func _init_static() -> void:
 	if _rig_scene:
@@ -480,6 +481,13 @@ func _update_tail(delta: float) -> void:
 		var u := float(k) / float(_tail_idx.size())
 		var p: Vector3 = _tail_pts[k]
 
+		if is_climbing:
+			# Когда крыска карабкается вертикально по прутьям — хвост естественно СВИСАЕТ ВНИЗ под гравитацией (не вбок!)
+			var hang_t := root_world + Vector3(0.0, -u * 1.85 * scale_world, 0.0) + right_dir * (sin(_tail_t * 5.0 - k * 0.55) * 0.14 * u)
+			p = p.lerp(hang_t, 1.0 - exp(-9.5 * dt))
+			_tail_pts[k] = p
+			continue
+
 		# Гравитация: мягко укладывает хвост-шнурок на пол/поверхность
 		var rest_h := floor_y + (0.015 if is_walking else 0.0)
 		if k == 1:
@@ -536,14 +544,17 @@ func _update_tail(delta: float) -> void:
 			var seg_l := _tail_lens[k - 1] * scale_world
 			var diff: Vector3 = _tail_pts[k] - _tail_pts[k - 1]
 			var dlen := diff.length()
-			var dir := (diff / dlen) if dlen > 0.0001 else back_dir
-			# Мягкое ограничение максимального угла изгиба (чтобы хвост гнулся плавной дугой, без резкого перелома!)
-			var prev_dir := back_dir if k == 1 else (_tail_pts[k - 1] - _tail_pts[k - 2]).normalized()
+			var fall_dir := Vector3(0.0, -1.0, 0.0) if is_climbing else back_dir
+			var dir := (diff / dlen) if dlen > 0.0001 else fall_dir
+			# Мягкое ограничение максимального угла изгиба (при лазании — плавно свисает ВНИЗ!)
+			var prev_dir := fall_dir if k == 1 else (_tail_pts[k - 1] - _tail_pts[k - 2]).normalized()
 			if dir.dot(prev_dir) < 0.62:
 				dir = prev_dir.slerp(dir, 0.55).normalized()
 			var np: Vector3 = _tail_pts[k - 1] + dir * seg_l
-			if np.y < floor_y:
+			if not is_climbing and np.y < floor_y:
 				np.y = floor_y
+			elif is_climbing and np.y < 0.04:
+				np.y = 0.04
 			_tail_pts[k] = np
 
 	# 3. Переводим мировые точки шнурка в кости Skeleton3D без скручивания (parallel transport!)

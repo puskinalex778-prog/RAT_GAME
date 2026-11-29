@@ -29,6 +29,20 @@ var theme_root: Node3D
 var markers_root: Node3D
 var fixed := {}
 var hand: Node3D
+var feather_wand: Node3D
+var _feather_target := Vector3.ZERO
+var _feather_visible := false
+var _feather_t := 0.0
+var _hammock_sag := {}
+var _secret_books: Array = []
+var _secret_bloom_root: Node3D
+var _secret_drawer: Node3D
+var _secret_lamp_t := 0.0
+var _secret_lamp_force := -1 # -1=авто, 0=выкл, 1=вкл
+var _secret_books_t := 0.0
+var _secret_drawer_t := 0.0
+var _secret_fireflies: Array = []
+var _secret_firefly_t := 0.0
 var pigeon: PigeonVisitor
 var window_pigeon: PigeonVisitor
 var _pigeon_poll := 0.0
@@ -95,6 +109,9 @@ func _build_env() -> void:
 	hand.visible = false
 	hand.scale = Vector3.ONE * 0.9
 	add_child(hand)
+	feather_wand = Items3D.feather_wand()
+	feather_wand.visible = false
+	add_child(feather_wand)
 	pigeon = PigeonVisitor.new()
 	add_child(pigeon)
 	window_pigeon = PigeonVisitor.new()
@@ -283,11 +300,20 @@ func _build_room() -> void:
 	# Клетка стоит прямо на столешнице комода у стены — больше не «висит посреди пола»!
 	Items3D.box(room_root, Vector3(15.2, 0.34, 8.2), oak_wood, Vector3(0.0, CABINET_TOP_Y - 0.17, 0.1))
 	Items3D.box(room_root, Vector3(14.4, 3.65, 7.5), oak_wood, Vector3(0.0, CABINET_TOP_Y - 2.16, 0.0))
-	# 3 фасада выдвижных ящиков + латунные ручки
+	# 3 фасада выдвижных ящиков + латунные ручки (верхний правый — подвижный!)
+	_secret_drawer = null
 	for dy in [-1.95, -3.15, -4.35]:
 		for dx in [-3.4, 3.4]:
-			Items3D.box(room_root, Vector3(6.2, 0.96, 0.14), oak_dark, Vector3(dx, dy, 3.78))
-			Items3D.sph(room_root, Vector3(0.16, 0.16, 0.16), brass, Vector3(dx, dy, 3.92))
+			if is_equal_approx(dy, -1.95) and is_equal_approx(dx, 3.4):
+				_secret_drawer = Node3D.new()
+				_secret_drawer.position = Vector3(dx, dy, 3.78)
+				Items3D.box(_secret_drawer, Vector3(6.2, 0.96, 0.14), oak_dark, Vector3.ZERO)
+				Items3D.sph(_secret_drawer, Vector3(0.16, 0.16, 0.16), brass, Vector3(0, 0, 0.14))
+				Items3D.box(_secret_drawer, Vector3(5.8, 0.72, 1.4), oak_wood, Vector3(0, -0.05, -0.74))
+				room_root.add_child(_secret_drawer)
+			else:
+				Items3D.box(room_root, Vector3(6.2, 0.96, 0.14), oak_dark, Vector3(dx, dy, 3.78))
+				Items3D.sph(room_root, Vector3(0.16, 0.16, 0.16), brass, Vector3(dx, dy, 3.92))
 	# 4 прочные ножки комода до пола
 	for lx in [-6.5, 6.5]:
 		for lz in [-3.1, 3.1]:
@@ -375,9 +401,11 @@ func _build_room() -> void:
 	for sy in [FLOOR_Y + 2.8, FLOOR_Y + 5.6, FLOOR_Y + 8.3]:
 		Items3D.box(room_root, Vector3(4.15, 0.22, 2.4), oak_wood, Vector3(sx, sy, sz + 0.02))
 	# Книги и плетёные корзины на открытых полках стеллажа
+	_secret_books.clear()
 	var book_cols := [Color(0.32, 0.52, 0.39), Color(0.76, 0.42, 0.30), Color(0.84, 0.68, 0.34), Color(0.42, 0.52, 0.64), Color(0.68, 0.44, 0.52)]
 	for bi in 5:
-		Items3D.box(room_root, Vector3(0.42, 1.55 + (bi % 2) * 0.28, 1.45), Items3D.mat(book_cols[bi], 0.80), Vector3(sx - 1.45 + bi * 0.48, FLOOR_Y + 9.20, sz + 0.15))
+		var bk := Items3D.box(room_root, Vector3(0.42, 1.55 + (bi % 2) * 0.28, 1.45), Items3D.mat(book_cols[bi], 0.80), Vector3(sx - 1.45 + bi * 0.48, FLOOR_Y + 9.20, sz + 0.15))
+		_secret_books.append({"node": bk, "base": bk.position})
 	# Уютные плетёные корзинки на средней полке
 	Items3D.box(room_root, Vector3(1.65, 1.35, 1.75), Items3D.mat(Color(0.76, 0.66, 0.50), 0.90), Vector3(sx - 0.95, FLOOR_Y + 6.40, sz + 0.12))
 	Items3D.box(room_root, Vector3(1.65, 1.35, 1.75), Items3D.mat(Color(0.54, 0.62, 0.50), 0.90), Vector3(sx + 0.95, FLOOR_Y + 6.40, sz + 0.12))
@@ -389,6 +417,19 @@ func _build_room() -> void:
 	for li in 5:
 		var ang := li * TAU / 5.0
 		Items3D.sph(room_root, Vector3(0.55, 0.38, 0.55), leaf_mat if li % 2 == 0 else leaf_dark, Vector3(sx + 0.6 + cos(ang) * 0.45, FLOOR_Y + 12.35 + (li % 2) * 0.2, sz + 0.2 + sin(ang) * 0.45))
+	_secret_bloom_root = Node3D.new()
+	_secret_bloom_root.position = Vector3(sx + 0.6, FLOOR_Y + 12.65, sz + 0.2)
+	_secret_bloom_root.visible = false
+	var fl_cols := [Color(0.98, 0.52, 0.64), Color(0.99, 0.84, 0.32), Color(0.72, 0.56, 0.96), Color(0.96, 0.66, 0.36)]
+	for fi in 6:
+		var fa := fi * TAU / 6.0
+		var fm := StandardMaterial3D.new()
+		fm.albedo_color = fl_cols[fi % fl_cols.size()]
+		fm.emission_enabled = true
+		fm.emission = fl_cols[fi % fl_cols.size()]
+		fm.emission_energy_multiplier = 0.65
+		Items3D.sph(_secret_bloom_root, Vector3(0.18, 0.18, 0.18), fm, Vector3(cos(fa) * 0.55, 0.12 + (fi % 2) * 0.18, sin(fa) * 0.55))
+	room_root.add_child(_secret_bloom_root)
 
 	# 7. Уютный столик с лампой и большим растением справа от комода
 	var tx := 11.4
@@ -499,40 +540,40 @@ func _build_layout() -> void:
 	_slot("f3", Vector3(-1.3, 0, -1.5), "floor", Vector3(0, 0, 1.1), ["fw1", "fw2"], "cage", Vector2(2.9, 2.2))
 	_slot("f4", Vector3(-1.4, 0, 1.6), "floor", Vector3(0, 0, -1.1), ["fw1", "fw2"], "cage", Vector2(2.6, 2.2))
 	_slot("f5", Vector3(1.2, 0, 1.6), "floor", Vector3(0, 0, -1.1), ["fw2", "fw3"], "cage", Vector2(2.3, 2.0))
-	# Уровень 1 — чистая одноэтажная клетка (подвесные гамаки на потолке + настенная полка)
+	# Уровень 1 — чистая одноэтажная клетка (точки лазания плотно у вертикальных прутьев ±5.60!)
 	if level == 1:
-		_n("lw0", Vector3(-5.15, 0.0, 0.35)); _e("lw0", "fw0")
-		_n("h1e", Vector3(-5.15, 3.8, 0.35)); _e("lw0", "h1e", "climb")
+		_n("lw0", Vector3(-5.60, 0.0, 0.35)); _e("lw0", "fw0")
+		_n("h1e", Vector3(-5.60, 3.8, 0.35)); _e("lw0", "h1e", "climb")
 		_slot("h1", Vector3(-3.6, 3.8, 0.25), "hang", Vector3(0, 0.05, 0), ["h1e"], "cage", Vector2(9, 9), H)
-		_n("rw0", Vector3(5.15, 0.0, -0.35)); _e("rw0", "fw4"); _e("rw0", "drink")
-		_n("h2e", Vector3(5.15, 3.8, -0.35)); _e("rw0", "h2e", "climb")
+		_n("rw0", Vector3(5.60, 0.0, -0.35)); _e("rw0", "fw4"); _e("rw0", "drink")
+		_n("h2e", Vector3(5.60, 3.8, -0.35)); _e("rw0", "h2e", "climb")
 		_slot("h2", Vector3(2.2, 3.8, -0.8), "hang", Vector3(0, 0.05, 0), ["h2e"], "cage", Vector2(9, 9), H)
-		_n("w1e", Vector3(5.15, 2.8, -0.35)); _e("rw0", "w1e", "climb")
+		_n("w1e", Vector3(5.60, 2.8, -0.35)); _e("rw0", "w1e", "climb")
 		_slot("w1", Vector3(5.0, 2.8, -1.1), "wall", Vector3(-0.1, 0, 0.2), ["w1e"], "cage", Vector2(9, 9), 0.0, PI / 2)
 	# Уровень 2+ — появляется 2-й этаж (полка A и пандус 1!)
 	if level >= 2:
 		_n("r1b", Vector3(3.35, 0, -2.05)); _e("r1b", "fw3"); _e("r1b", "fw4")
 		_n("r1t", Vector3(-2.35, 3.6, -2.05)); _e("r1b", "r1t", "ramp")
 		_n("a2", Vector3(-2.9, 3.6, -1.9)); _e("r1t", "a2")
-		_n("a0", Vector3(-4.3, 3.6, -0.3)); _n("a1", Vector3(-3.2, 3.6, 1.0)); _n("a3", Vector3(-2.9, 3.6, 1.75)); _n("aw", Vector3(-5.15, 3.6, 0.4))
+		_n("a0", Vector3(-4.3, 3.6, -0.3)); _n("a1", Vector3(-3.2, 3.6, 1.0)); _n("a3", Vector3(-2.9, 3.6, 1.75)); _n("aw", Vector3(-5.60, 3.6, 0.4))
 		_e("a2", "a0"); _e("a0", "a1"); _e("a1", "a3"); _e("a0", "aw"); _e("a2", "a1")
 		_slot("sa1", Vector3(-4.5, 3.6, -1.65), "shelf", Vector3(0.4, 0, 1.15), ["a0", "a2"], "cage", Vector2(2.4, 1.5))
 		_slot("sa2", Vector3(-4.5, 3.6, 1.55), "shelf", Vector3(0.6, 0, -0.9), ["a1"], "cage", Vector2(2.4, 1.5))
 		var under_c := 9.9 if level >= 3 else H
-		_n("h1e", Vector3(-5.15, 6.55, 0.35)); _e("aw", "h1e", "climb")
+		_n("h1e", Vector3(-5.60, 6.55, 0.35)); _e("aw", "h1e", "climb")
 		_slot("h1", Vector3(-3.9, 6.5, 0.3), "hang", Vector3(0, 0.05, 0), ["h1e"], "cage", Vector2(9, 9), under_c)
-		_n("w1b", Vector3(5.1, 0, -0.35)); _e("w1b", "fw4"); _e("w1b", "drink")
-		_n("w1e", Vector3(5.15, 3.4, -0.35)); _e("w1b", "w1e", "climb")
+		_n("w1b", Vector3(5.60, 0, -0.35)); _e("w1b", "fw4"); _e("w1b", "drink")
+		_n("w1e", Vector3(5.60, 3.4, -0.35)); _e("w1b", "w1e", "climb")
 		_slot("w1", Vector3(5.0, 3.4, -1.1), "wall", Vector3(-0.1, 0, 0.2), ["w1e"], "cage", Vector2(9, 9), 0.0, PI / 2)
 		if level == 2:
-			_n("h2e", Vector3(5.15, 6.2, -0.35)); _e("w1e", "h2e", "climb")
+			_n("h2e", Vector3(5.60, 6.2, -0.35)); _e("w1e", "h2e", "climb")
 			_slot("h2", Vector3(2.2, 6.2, -0.8), "hang", Vector3(0, 0.05, 0), ["h2e"], "cage", Vector2(9, 9), H)
 	# Уровень 3 — Королевский трёхэтажный особняк (полка B, полка C и верхние пандусы!)
 	if level >= 3:
 		_n("r2b", Vector3(-2.35, 3.6, 1.75)); _e("a3", "r2b")
 		_n("r2t", Vector3(2.35, 6.8, 1.75)); _e("r2b", "r2t", "ramp")
 		_n("b0", Vector3(2.9, 6.8, 1.75)); _e("r2t", "b0")
-		_n("b1", Vector3(3.8, 6.8, 0.2)); _n("b2", Vector3(2.9, 6.8, -1.4)); _n("bw", Vector3(5.15, 6.8, 0.4))
+		_n("b1", Vector3(3.8, 6.8, 0.2)); _n("b2", Vector3(2.9, 6.8, -1.4)); _n("bw", Vector3(5.60, 6.8, 0.4))
 		_e("b0", "b1"); _e("b1", "b2"); _e("b1", "bw")
 		_slot("sb1", Vector3(4.55, 6.8, -1.65), "shelf", Vector3(-0.6, 0, 1.15), ["b1", "b2"], "cage", Vector2(2.4, 1.5))
 		_slot("sb2", Vector3(4.6, 6.8, 1.55), "shelf", Vector3(-0.8, 0, -0.8), ["b1", "b0"], "cage", Vector2(2.2, 1.4))
@@ -545,7 +586,7 @@ func _build_layout() -> void:
 		_e("c2", "c0"); _e("c0", "c1")
 		_slot("sc1", Vector3(-4.5, 10.0, -1.65), "shelf", Vector3(0.4, 0, 1.15), ["c0", "c2"], "cage", Vector2(2.4, 1.5))
 		_slot("sc2", Vector3(-4.5, 10.0, 1.55), "shelf", Vector3(0.6, 0, -0.9), ["c1"], "cage", Vector2(2.4, 1.5))
-		_n("h3e", Vector3(5.15, 9.7, 0.35)); _e("bw", "h3e", "climb")
+		_n("h3e", Vector3(5.60, 9.7, 0.35)); _e("bw", "h3e", "climb")
 		_slot("h3", Vector3(3.9, 9.6, 0.3), "hang", Vector3(0, 0.05, 0), ["h3e"], "cage", Vector2(9, 9), H)
 	if bool(Game.state.playpen):
 		for i in [-1, 0, 1]:
@@ -983,7 +1024,7 @@ func slot_screen_positions(cam: Camera3D, area_filter := "") -> Dictionary:
 		out[sid] = cam.unproject_position(p)
 	return out
 
-# ---------------------- рука ----------------------
+# ---------------------- рука, пёрышко, провис гамака и интерактив комнаты ----------------------
 func show_hand(at: Vector3, on := true) -> void:
 	_hand_visible = on
 	_hand_target = at
@@ -991,13 +1032,146 @@ func show_hand(at: Vector3, on := true) -> void:
 		hand.position = at + Vector3(0, 2.0, 2.5)
 		hand.visible = true
 
+func show_feather(at: Vector3, on := true) -> void:
+	_feather_visible = on
+	_feather_target = at + Vector3(0.0, 0.38, 0.0)
+	if feather_wand:
+		if on and not feather_wand.visible:
+			feather_wand.position = _feather_target + Vector3(0.0, 1.4, 0.0)
+			feather_wand.visible = true
+		elif not on:
+			feather_wand.visible = false
+
+func set_hammock_sag(slot_id: String, occupied: bool) -> void:
+	_hammock_sag[slot_id] = 1.92 if occupied else 1.0
+
+func trigger_lamp_secret(triple := false) -> void:
+	if triple:
+		_secret_lamp_t = 6.0
+		Sfx.play("sparkle", 1.25)
+	else:
+		_secret_lamp_force = 0 if (_secret_lamp_force == 1 or (lamp and lamp.light_energy > 0.45 and _secret_lamp_force == -1)) else 1
+		Sfx.play("click", 1.35)
+		if lamp:
+			var en := 1.1 if _secret_lamp_force == 1 else 0.02
+			lamp.light_energy = en
+			if shade_mat:
+				shade_mat.emission_energy_multiplier = 1.55 if _secret_lamp_force == 1 else 0.04
+
+func trigger_books_secret() -> void:
+	_secret_books_t = 5.5
+	Sfx.play("chime", 1.15)
+	if _secret_bloom_root and is_instance_valid(_secret_bloom_root):
+		_secret_bloom_root.visible = true
+
+func trigger_plant_secret() -> void:
+	_secret_firefly_t = 6.0
+	Sfx.play("sparkle", 1.35)
+	for f in _secret_fireflies:
+		if is_instance_valid(f.node):
+			f.node.queue_free()
+	_secret_fireflies.clear()
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(1.0, 0.96, 0.55)
+	fm.emission_enabled = true
+	fm.emission = Color(1.0, 0.90, 0.38)
+	fm.emission_energy_multiplier = 2.4
+	var origin := Vector3(14.0, FLOOR_Y + 2.4, -3.0)
+	for i in 10:
+		var sp := Items3D.sph(room_root, Vector3(0.11, 0.11, 0.11), fm, origin)
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_secret_fireflies.append({"node": sp, "ang": i * TAU / 10.0, "rad": 0.6 + (i % 3) * 0.45, "h": 0.4 + i * 0.35})
+
+func trigger_drawer_secret() -> void:
+	_secret_drawer_t = 3.8
+	Sfx.play("coin", 1.1)
+	var today := Game.today_str()
+	if str(Game.state.flags.get("drawer_day", "")) != today:
+		Game.state.flags["drawer_day"] = today
+		Game.add_coins(5, true)
+	# Фонтанчик из 5 золотых 3D-монеток над выдвинутым ящиком!
+	var cm := Items3D.mat(Color(0.95, 0.76, 0.22), 0.22, "metal")
+	for i in 5:
+		var coin := Items3D.cyl(room_root, 0.20, 0.20, 0.05, cm, Vector3(3.4 + (i - 2) * 0.42, -1.6, 4.4), Vector3(PI * 0.5, 0, 0), 14)
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(coin, "position:y", coin.position.y + 1.85 + (i % 2) * 0.45, 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(coin, "rotation:y", TAU * 2.0, 1.35)
+		tw.tween_property(coin, "scale", Vector3.ONE * 0.01, 0.45).set_delay(0.95)
+		tw.chain().tween_callback(coin.queue_free)
+
 func _process(delta: float) -> void:
+	var dt := minf(delta, 0.05)
 	if hand.visible:
 		var tgt := _hand_target if _hand_visible else _hand_target + Vector3(0, 2.5, 3.0)
-		hand.position = hand.position.lerp(tgt, 1.0 - exp(-5.0 * delta))
+		hand.position = hand.position.lerp(tgt, 1.0 - exp(-5.0 * dt))
 		hand.rotation.y = 0.0
 		if not _hand_visible and hand.position.distance_to(tgt) < 0.3:
 			hand.visible = false
+	# Живое 3D-пёрышко в режиме «Поиграть»!
+	if feather_wand and feather_wand.visible:
+		_feather_t += dt
+		var bob := Vector3(sin(_feather_t * 5.2) * 0.08, sin(_feather_t * 6.8) * 0.10, cos(_feather_t * 4.5) * 0.08)
+		feather_wand.position = feather_wand.position.lerp(_feather_target + bob, 1.0 - exp(-12.0 * dt))
+		var pl := feather_wand.get_node_or_null("Plume") as Node3D
+		if pl:
+			pl.rotation.z = sin(_feather_t * 9.5) * 0.24
+			pl.rotation.x = cos(_feather_t * 7.5) * 0.16
+	# Плавное провисание гамака под весом спящей крыски!
+	for sid in _hammock_sag:
+		if item_nodes.has(sid) and is_instance_valid(item_nodes[sid]):
+			var n: Node3D = item_nodes[sid]
+			if n.has_meta("hammock_cloths"):
+				var tgt_s := float(_hammock_sag[sid])
+				for cm in n.get_meta("hammock_cloths"):
+					if is_instance_valid(cm):
+						cm.scale.y = lerpf(cm.scale.y, tgt_s, 1.0 - exp(-5.5 * dt))
+	# Анимации тайных комнатных взаимодействий
+	if _secret_lamp_t > 0.0:
+		_secret_lamp_t = maxf(0.0, _secret_lamp_t - dt)
+		var hue := fposmod(_secret_lamp_t * 0.55, 1.0)
+		var rc := Color.from_hsv(hue, 0.65, 1.0)
+		if lamp:
+			lamp.light_color = rc
+			lamp.light_energy = 1.25
+		if shade_mat:
+			shade_mat.emission = rc
+			shade_mat.emission_energy_multiplier = 1.85
+		if _secret_lamp_t <= 0.0:
+			_secret_lamp_force = -1
+			if shade_mat:
+				shade_mat.emission = Color(0.98, 0.82, 0.54)
+			apply_time_of_day()
+	if _secret_books_t > 0.0:
+		_secret_books_t = maxf(0.0, _secret_books_t - dt)
+		for bi in _secret_books.size():
+			var bd: Dictionary = _secret_books[bi]
+			if is_instance_valid(bd.node):
+				var wave := maxf(0.0, sin(_secret_books_t * 6.5 - bi * 0.7))
+				bd.node.position = bd.base + Vector3(0.0, wave * 0.35, wave * 0.45)
+		if _secret_books_t <= 0.0:
+			for bd in _secret_books:
+				if is_instance_valid(bd.node):
+					bd.node.position = bd.base
+			if _secret_bloom_root and is_instance_valid(_secret_bloom_root):
+				_secret_bloom_root.visible = false
+	if _secret_drawer_t > 0.0 and _secret_drawer and is_instance_valid(_secret_drawer):
+		_secret_drawer_t = maxf(0.0, _secret_drawer_t - dt)
+		var open_u := sin(clampf(_secret_drawer_t / 3.8, 0.0, 1.0) * PI)
+		_secret_drawer.position.z = 3.78 + open_u * 1.15
+	if _secret_firefly_t > 0.0:
+		_secret_firefly_t = maxf(0.0, _secret_firefly_t - dt)
+		var origin := Vector3(14.0, FLOOR_Y + 2.4, -3.0)
+		for f in _secret_fireflies:
+			if is_instance_valid(f.node):
+				var a: float = float(f.ang) + (6.0 - _secret_firefly_t) * 1.9
+				var r: float = float(f.rad)
+				f.node.position = origin + Vector3(cos(a) * r, float(f.h) + sin(a * 1.7) * 0.35, sin(a) * r)
+		if _secret_firefly_t <= 0.0:
+			for f in _secret_fireflies:
+				if is_instance_valid(f.node):
+					f.node.queue_free()
+			_secret_fireflies.clear()
 	if _plaque_anim_active and plaque_face and is_instance_valid(plaque_face):
 		_plaque_anim_t += minf(delta, 0.05)
 		var fm := plaque_face.material_override as StandardMaterial3D

@@ -18,6 +18,8 @@ var _moved := 0.0
 var _pinch := 0.0
 var _mid := Vector2.ZERO
 var _pet_acc := 0.0
+var _pet_emoji_acc := 0.0
+var _stroke_rat: Rat = null
 var decor_item := ""
 var decor_hover := ""
 var session_props: Node3D
@@ -35,6 +37,14 @@ var _plaque_anim_idx := 0
 var _plaque_playing_t := 0.0
 var _win_taps := 0
 var _win_tap_t := 0.0
+var _lamp_taps := 0
+var _lamp_tap_t := 0.0
+var _books_taps := 0
+var _books_tap_t := 0.0
+var _plant_taps := 0
+var _plant_tap_t := 0.0
+var _drawer_taps := 0
+var _drawer_tap_t := 0.0
 
 func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
@@ -114,12 +124,20 @@ func _on_settings() -> void:
 		r.model.set_shells(int(Game.setting("quality")) >= 1)
 
 func select_rat(r: Rat) -> void:
-	if selected and is_instance_valid(selected):
+	if selected and is_instance_valid(selected) and selected != r:
 		selected.select(false)
+		if play_mode:
+			play_mode = false
+			if world:
+				world.show_feather(Vector3.ZERO, false)
 	selected = r
 	if r:
 		r.select(true)
 		Sfx.play("squeak", 1.0 + Game.rng.randf() * 0.3)
+	elif play_mode:
+		play_mode = false
+		if world:
+			world.show_feather(Vector3.ZERO, false)
 	if hud:
 		hud.on_selection()
 
@@ -130,6 +148,20 @@ func follow_selected(level := false) -> void:
 func focus_area(a: String) -> void:
 	view_area = a
 	rig.focus_area(a)
+
+func _rat_at(pos: Vector2, max_dist := 125.0) -> Rat:
+	var best: Rat = null
+	var bd := max_dist
+	for r in rats.values():
+		var p: Vector3 = r.focus_pos()
+		if rig.cam.is_position_behind(p):
+			continue
+		var sp := rig.cam.unproject_position(p)
+		var d := sp.distance_to(pos)
+		if d < bd:
+			bd = d
+			best = r
+	return best
 
 # ---------------------------------------------------------------------
 #  Ввод
@@ -145,13 +177,26 @@ func _unhandled_input(ev: InputEvent) -> void:
 			if touches.size() == 1:
 				_press_pos = ev.position
 				_moved = 0.0
+				_pet_acc = 0.0
+				_pet_emoji_acc = 0.0
+				_stroke_rat = null
+				if mode == "normal":
+					if play_mode and selected:
+						_try_play(ev.position)
+					else:
+						_stroke_rat = _rat_at(ev.position, 145.0)
 			elif touches.size() == 2:
+				_stroke_rat = null
 				var ps := touches.values()
 				_pinch = ps[0].distance_to(ps[1])
 				_mid = (ps[0] + ps[1]) / 2.0
 		else:
 			if touches.has(ev.index):
 				touches.erase(ev.index)
+				var was_stroking := _stroke_rat != null and _moved >= 14.0
+				if was_stroking and is_instance_valid(_stroke_rat):
+					_stroke_rat.cmd_release()
+				_stroke_rat = null
 				if touches.is_empty() and _moved < 14.0:
 					_tap(ev.position)
 	elif ev is InputEventScreenDrag:
@@ -160,9 +205,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 		touches[ev.index] = ev.position
 		_moved += ev.relative.length()
 		if touches.size() == 1:
-			if pet_mode and selected and _try_pet(ev.position, ev.relative.length()):
-				return
 			if play_mode and selected and _try_play(ev.position):
+				return
+			if mode == "normal" and _stroke_rat and is_instance_valid(_stroke_rat) and _try_pet_rat(_stroke_rat, ev.position, ev.relative.length()):
 				return
 			rig.orbit(ev.relative.x, ev.relative.y)
 			if rig.follow and _moved > 40.0 and not rig.pet_level:
@@ -275,20 +320,65 @@ func _tap(pos: Vector2) -> void:
 			_win_taps = 0
 			world.trigger_window_pigeon()
 		return
+	# Интерактивные элементы комнаты (2–3 нажатия)
+	var lamp_p := Vector3(11.2, World.FLOOR_Y + 5.1, -1.9)
+	if not rig.cam.is_position_behind(lamp_p) and rig.cam.unproject_position(lamp_p).distance_to(pos) < 88.0:
+		_lamp_taps += 1
+		_lamp_tap_t = 1.6
+		if _lamp_taps == 2:
+			world.trigger_lamp_secret(false)
+		elif _lamp_taps >= 3:
+			_lamp_taps = 0
+			world.trigger_lamp_secret(true)
+		return
+	var book_p := Vector3(-11.4, World.FLOOR_Y + 9.4, -3.55)
+	var splant_p := Vector3(-10.8, World.FLOOR_Y + 12.1, -3.5)
+	var hit_books := (not rig.cam.is_position_behind(book_p) and rig.cam.unproject_position(book_p).distance_to(pos) < 105.0) \
+		or (not rig.cam.is_position_behind(splant_p) and rig.cam.unproject_position(splant_p).distance_to(pos) < 86.0)
+	if hit_books:
+		_books_taps += 1
+		_books_tap_t = 2.2
+		if _books_taps >= 3:
+			_books_taps = 0
+			world.trigger_books_secret()
+		return
+	var plant_p := Vector3(14.0, World.FLOOR_Y + 2.3, -3.0)
+	if not rig.cam.is_position_behind(plant_p) and rig.cam.unproject_position(plant_p).distance_to(pos) < 92.0:
+		_plant_taps += 1
+		_plant_tap_t = 1.8
+		if _plant_taps >= 2:
+			_plant_taps = 0
+			world.trigger_plant_secret()
+		return
+	var drawer_p := Vector3(3.4, -1.95, 3.78)
+	if not rig.cam.is_position_behind(drawer_p) and rig.cam.unproject_position(drawer_p).distance_to(pos) < 96.0:
+		_drawer_taps += 1
+		_drawer_tap_t = 2.2
+		if _drawer_taps >= 3:
+			_drawer_taps = 0
+			world.trigger_drawer_secret()
+		return
 
-func _try_pet(pos: Vector2, amount: float) -> bool:
-	var sp := rig.cam.unproject_position(selected.focus_pos())
-	if sp.distance_to(pos) > 190.0:
+func _try_pet_rat(r: Rat, pos: Vector2, amount: float) -> bool:
+	if rig.cam.is_position_behind(r.focus_pos()):
+		return false
+	var sp := rig.cam.unproject_position(r.focus_pos())
+	if sp.distance_to(pos) > 215.0:
 		return false
 	_pet_acc += amount
-	if _pet_acc > 130.0:
+	_pet_emoji_acc += amount
+	if _pet_emoji_acc > 52.0:
+		_pet_emoji_acc = 0.0
+		r.spawn_pet_emoji()
+		Sfx.play("squeak", 1.15 + Game.rng.randf() * 0.25)
+	if _pet_acc > 135.0:
 		_pet_acc = 0.0
-		var msg := selected.cmd_pet(1.0)
+		var msg := r.cmd_pet(1.0)
 		if msg != "":
 			hud.toast(msg, "rat")
 		hud.refresh_soft()
 	else:
-		selected.cmd_pet(0.05)
+		r.cmd_pet(0.06)
 	return true
 
 func _try_play(pos: Vector2) -> bool:
@@ -306,6 +396,7 @@ func _try_play(pos: Vector2) -> bool:
 		pt.x = clampf(pt.x, World.PEN_C.x - 4.8, World.PEN_C.x + 4.8)
 		pt.z = clampf(pt.z, World.PEN_C.z - 4.8, World.PEN_C.z + 4.8)
 	selected.cmd_play_at(pt)
+	world.show_feather(pt, true)
 	return true
 
 func _slot_at(pos: Vector2, item := "") -> String:
@@ -329,7 +420,10 @@ func enter_decor(on: bool) -> void:
 		rig.reset_view()
 		rig.t_dist = rig.home_dist * 1.08
 		pet_mode = false
+		play_mode = false
+		_stroke_rat = null
 		world.show_hand(Vector3.ZERO, false)
+		world.show_feather(Vector3.ZERO, false)
 
 func decor_drag_begin(item_id: String) -> void:
 	decor_item = item_id
@@ -376,6 +470,21 @@ func decor_color(sid: String) -> void:
 	var area: String = world.slots[sid].area
 	var d: Dictionary = Game.placed_dict(area)[sid]
 	d.color = (int(d.color) + 1) % Data.ITEMS[d.item].colors.size()
+	Game.world_changed.emit()
+	world.show_markers(true)
+
+func decor_set_color(sid: String, color_idx: int) -> void:
+	if not world.slots.has(sid):
+		return
+	var area: String = world.slots[sid].area
+	var pd: Dictionary = Game.placed_dict(area)
+	if not pd.has(sid):
+		return
+	var d: Dictionary = pd[sid]
+	var n: int = Data.ITEMS[d.item].colors.size()
+	if n <= 0:
+		return
+	d.color = clampi(color_idx, 0, n - 1)
 	Game.world_changed.emit()
 	world.show_markers(true)
 
@@ -554,6 +663,22 @@ func _process(delta: float) -> void:
 		_win_tap_t -= delta
 		if _win_tap_t <= 0.0:
 			_win_taps = 0
+	if _lamp_tap_t > 0.0:
+		_lamp_tap_t -= delta
+		if _lamp_tap_t <= 0.0:
+			_lamp_taps = 0
+	if _books_tap_t > 0.0:
+		_books_tap_t -= delta
+		if _books_tap_t <= 0.0:
+			_books_taps = 0
+	if _plant_tap_t > 0.0:
+		_plant_tap_t -= delta
+		if _plant_tap_t <= 0.0:
+			_plant_taps = 0
+	if _drawer_tap_t > 0.0:
+		_drawer_tap_t -= delta
+		if _drawer_tap_t <= 0.0:
+			_drawer_taps = 0
 	if not _cutscene_active:
 		return
 	var dt := minf(delta, 0.05)

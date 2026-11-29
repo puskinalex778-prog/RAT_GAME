@@ -224,6 +224,67 @@ func _run() -> void:
 	var r0: Dictionary = Game.call("live_rats")[0]
 	var treat_msg: String = Game.call("hand_treat", r0)
 	_req(treat_msg != "", "hand_treat returned empty")
+
+	# v2.8 проверки: стрелки скролла, выбор цвета с палитрой, 3D-трюки, пёрышко, провисший гамак, хвост при лазании, без кнопки Погладить!
+	var r_node: Node = main.call("rat_nodes")[0]
+	main.call("select_rat", r_node)
+	var hud_n: Node = main.get("hud")
+	var sel_box_n: Node = hud_n.get("sel_box")
+	var has_pet_btn := false
+	for ch in sel_box_n.get_children():
+		if ch is Button and (ch.text.find("Погладить") != -1 or ch.text.find("Гладим") != -1):
+			has_pet_btn = true
+	_req(not has_pet_btn, "sel_box still has Погладить button")
+
+	r_node.call("spawn_pet_emoji")
+	w.call("show_feather", Vector3(0.5, 0.0, 0.5), true)
+	var fw: Node3D = w.get("feather_wand")
+	_req(fw != null and fw.visible, "3D feather wand not visible")
+	w.call("show_feather", Vector3.ZERO, false)
+
+	var ui_cls := load("res://scripts/ui/ui.gd")
+	var sb: Dictionary = ui_cls.call("scroll_box", false)
+	_req(sb.has("wrap") and sb.has("scroll"), "UI.scroll_box missing keys")
+	sb.wrap.queue_free()
+
+	# Проверка 3D-тренировок всех 7 трюков
+	var tt_cls2 := load("res://scripts/ui/trick_training.gd")
+	var sp_root: Node = main.get("session_props")
+	for tid in Data.TRICKS.keys():
+		var ov: Node = tt_cls2.call("open_trick", hud_n, r_node, str(tid))
+		await process_frame
+		_req(is_instance_valid(ov) and sp_root.get_child_count() > 0, "3D trick props missing for " + str(tid))
+		ov.call("close_session", false)
+		await process_frame
+
+	# Проверка провисания гамака и смены цвета через decor_set_color
+	var st_d: Dictionary = Game.get("state")
+	st_d["coins"] = 999
+	Game.call("buy_upgrade", "cage_xl")
+	Game.call("buy_item", "hammock")
+	Game.call("place_item", "cage", "h1", "hammock")
+	w.call("set_hammock_sag", "h1", true)
+	w.call("_process", 0.5)
+	main.call("decor_set_color", "h1", 1)
+	var pd: Dictionary = Game.call("placed_dict", "cage")
+	_req(pd.has("h1") and int(pd["h1"].color) == 1, "decor_set_color failed")
+	hud_n.call("decor_item_menu", "h1")
+	hud_n.call("_close_modal")
+
+	# Проверка флага лазания для хвоста вниз
+	var rm_n: Node = r_node.get("model")
+	rm_n.set("is_climbing", true)
+	rm_n.call("_process", 0.1)
+	rm_n.set("is_climbing", false)
+
+	# Проверка интерактивных элементов комнаты
+	w.call("trigger_lamp_secret", false)
+	w.call("trigger_lamp_secret", true)
+	w.call("trigger_books_secret")
+	w.call("trigger_plant_secret")
+	w.call("trigger_drawer_secret")
+	w.call("_process", 0.2)
+
 	_req(Game.call("save_game"), "save_game failed")
 
 	main.queue_free()

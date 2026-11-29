@@ -310,12 +310,11 @@ func _build_decor_ui() -> void:
 
 	var tray_p := PanelContainer.new()
 	tray_p.add_theme_stylebox_override("panel", UI.sb(UI.CREAM, 22, UI.CREAM2, 2, 6, 10))
-	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(0, 94)
-	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var tray_sb := UI.scroll_box(true)
+	tray_sb.wrap.custom_minimum_size = Vector2(0, 94)
 	decor_tray = UI.hb(10)
-	sc.add_child(decor_tray)
-	tray_p.add_child(sc)
+	tray_sb.scroll.add_child(decor_tray)
+	tray_p.add_child(tray_sb.wrap)
 	vb.add_child(tray_p)
 
 func _build_cutscene_ui() -> void:
@@ -470,16 +469,6 @@ func on_selection() -> void:
 
 	sel_box.add_child(UI.btn(r.display_name(), "", func(): open_card(r), "secondary", 54))
 
-	pet_mode_btn = UI.btn("Погладить" if not main.pet_mode else "Гладим ♥", "icons/trust", func():
-		main.play_mode = false
-		main.pet_mode = not main.pet_mode
-		if main.pet_mode:
-			toast("Проведи пальцем по %s, чтобы нежно погладить!" % r.display_name())
-		else:
-			r.cmd_release()
-		on_selection(), "accent" if main.pet_mode else "primary", 54)
-	sel_box.add_child(pet_mode_btn)
-
 	sel_box.add_child(UI.btn("Угостить", "icons/fruit_treat", func():
 		var msg := r.cmd_treat()
 		if msg != "":
@@ -492,11 +481,12 @@ func on_selection() -> void:
 			toast(msg, "rat"), "secondary", 54))
 
 	play_mode_btn = UI.btn("Поиграть" if not main.play_mode else "Стоп игра", "icons/training_target", func():
-		main.pet_mode = false
 		main.play_mode = not main.play_mode
 		if main.play_mode:
-			toast("Води пальцем по полу клетки — %s побежит за ним!" % r.display_name())
+			toast("Води пальцем по полу клетки — %s побежит за пёрышком!" % r.display_name())
 		else:
+			if main.world:
+				main.world.show_feather(Vector3.ZERO, false)
 			r.cmd_release()
 		on_selection(), "accent" if main.play_mode else "secondary", 54)
 	sel_box.add_child(play_mode_btn)
@@ -516,7 +506,11 @@ func _open_modal(title: String, min_size := Vector2(780, 520), closable := true)
 	modal_host.visible = true
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = min_size
+	var vp := root.get_viewport_rect().size
+	if vp.x > 0.0 and vp.y > 0.0:
+		panel.custom_minimum_size = Vector2(minf(min_size.x, vp.x - 36.0), minf(min_size.y, vp.y - 32.0))
+	else:
+		panel.custom_minimum_size = min_size
 	modal_host.add_child(panel)
 
 	var vb := UI.vb(12)
@@ -530,13 +524,12 @@ func _open_modal(title: String, min_size := Vector2(780, 520), closable := true)
 		hdr.add_child(UI.btn("✕", "", func(): _close_modal(), "secondary", 46))
 	vb.add_child(hdr)
 
-	var scroll := UI.touch_scroll(false)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vb.add_child(scroll)
+	var sb := UI.scroll_box(false)
+	vb.add_child(sb.wrap)
 
 	var body := UI.vb(12)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(body)
+	sb.scroll.add_child(body)
 	return body
 
 func _open_fullscreen_modal(title: String, closable := true) -> VBoxContainer:
@@ -596,8 +589,14 @@ func _close_modal() -> void:
 		UI.clear(modal_host)
 
 func back() -> bool:
+	for c in root.get_children():
+		if c is TrickTraining.LiveTrick3DOverlay:
+			c.close_session(false)
+			return true
 	if _modal_open:
 		_close_modal()
+		if main and main.mode == "session":
+			main.end_session(main.selected)
 		return true
 	if main.mode == "photo":
 		enter_photo_mode(false)
@@ -1050,14 +1049,14 @@ func open_pets_list() -> void:
 func open_shop(tab := "food") -> void:
 	var sz := Vector2(990, 615) if tab == "adopt" else Vector2(900, 590)
 	var body := _open_modal("Магазин • %d монет" % int(Game.state.coins), sz)
-	var tabs_sc := UI.touch_scroll(true)
-	tabs_sc.custom_minimum_size = Vector2(0, 62)
+	var tabs_sb := UI.scroll_box(true)
+	tabs_sb.wrap.custom_minimum_size = Vector2(0, 58)
 	var th := UI.hb(6)
 	for t in Data.SHOP_TABS:
 		var tid: String = t[0]
 		th.add_child(UI.btn(t[1], "", func(): open_shop(tid), "primary" if tab == tid else "secondary", 48))
-	tabs_sc.add_child(th)
-	body.add_child(tabs_sc)
+	tabs_sb.scroll.add_child(th)
+	body.add_child(tabs_sb.wrap)
 
 	if tab == "food":
 		for fid in Data.FOODS:
@@ -1661,48 +1660,93 @@ func decor_item_menu(sid: String) -> void:
 	var it_id := main.world.slot_item(sid)
 	if it_id == "":
 		return
-	var body := _open_modal(Data.ITEMS[it_id].name, Vector2(540, 260))
+	var it_data: Dictionary = Data.ITEMS[it_id]
+	var cols: Array = it_data.get("colors", [])
+	var ar_key: String = main.world.slots[sid].area
+	var placed_d: Dictionary = Game.placed_dict(ar_key).get(sid, {})
+	var cur_col: int = int(placed_d.get("color", 0))
+
+	var body := _open_modal(it_data.name, Vector2(560, 310 if cols.size() > 1 else 230))
+	if cols.size() > 1:
+		body.add_child(UI.lbl("Выбери цвет:", 18, UI.BROWN, false, true))
+		var sw_row := UI.hb(12)
+		sw_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		for ci in cols.size():
+			var c_hex: String = str(cols[ci])
+			var c_val := Color(c_hex)
+			var is_sel := (ci == cur_col)
+			var sw_btn := Button.new()
+			sw_btn.custom_minimum_size = Vector2(58, 54)
+			sw_btn.text = "✓" if is_sel else ""
+			sw_btn.add_theme_font_size_override("font_size", 24)
+			var luma := c_val.r * 0.299 + c_val.g * 0.587 + c_val.b * 0.114
+			var txt_col := UI.BROWN if luma > 0.58 else Color.WHITE
+			sw_btn.add_theme_color_override("font_color", txt_col)
+			sw_btn.add_theme_color_override("font_hover_color", txt_col)
+			sw_btn.add_theme_color_override("font_pressed_color", txt_col)
+			var bcol := UI.SAGE_D if is_sel else Color(0.45, 0.38, 0.30, 0.55)
+			var bw := 5 if is_sel else 2
+			sw_btn.add_theme_stylebox_override("normal", UI.sb(c_val, 14, bcol, bw, 3 if is_sel else 1, 4))
+			sw_btn.add_theme_stylebox_override("hover", UI.sb(c_val.lightened(0.08), 14, UI.SAGE, 4, 3, 4))
+			sw_btn.add_theme_stylebox_override("pressed", UI.sb(c_val.darkened(0.08), 14, UI.SAGE_D, 5, 1, 4))
+			var pick_i: int = ci
+			sw_btn.pressed.connect(func():
+				Sfx.play("click")
+				main.decor_set_color(sid, pick_i)
+				decor_item_menu(sid))
+			sw_row.add_child(sw_btn)
+		body.add_child(sw_row)
+
 	var row := UI.hb(10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(UI.btn("Повернуть", "", func():
 		main.decor_rotate(sid)
-		_close_modal(), "secondary", 54))
-	if Data.ITEMS[it_id].colors.size() > 1:
-		row.add_child(UI.btn("Сменить цвет", "", func():
-			main.decor_color(sid)
-			_close_modal(), "secondary", 54))
+		_close_modal(), "secondary", 52))
 	row.add_child(UI.btn("Убрать в инвентарь", "", func():
 		var msg := main.decor_remove(sid)
 		toast(msg)
 		_rebuild_decor_tray()
-		_close_modal(), "accent", 54))
+		_close_modal(), "accent", 52))
 	body.add_child(row)
 
 class _PlaqueAnimOverlay extends Control:
 	var _atlas: AtlasTexture
+	var _tr: TextureRect
 	var _t := 0.0
 	const DUR := 4.0
 
 	func _init(sheet: Texture2D) -> void:
 		set_anchors_preset(Control.PRESET_FULL_RECT)
 		mouse_filter = Control.MOUSE_FILTER_STOP
+		z_index = 220
 		var bg := ColorRect.new()
 		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-		bg.color = Color(0.10, 0.08, 0.06, 0.42)
+		bg.color = Color(0.10, 0.08, 0.06, 0.56)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(bg)
 
+		var mg := MarginContainer.new()
+		mg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		mg.add_theme_constant_override("margin_left", 24)
+		mg.add_theme_constant_override("margin_right", 24)
+		mg.add_theme_constant_override("margin_top", 20)
+		mg.add_theme_constant_override("margin_bottom", 24)
+		mg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(mg)
+
 		var cc := CenterContainer.new()
-		cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(cc)
+		mg.add_child(cc)
 
 		var frame := PanelContainer.new()
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.96, 0.94, 0.89)
 		sb.border_color = Color(0.46, 0.33, 0.20)
-		sb.set_border_width_all(12)
+		sb.set_border_width_all(10)
 		sb.set_corner_radius_all(20)
-		sb.shadow_color = Color(0, 0, 0, 0.35)
+		sb.shadow_color = Color(0, 0, 0, 0.42)
 		sb.shadow_size = 24
 		sb.content_margin_left = 8; sb.content_margin_right = 8
 		sb.content_margin_top = 8; sb.content_margin_bottom = 8
@@ -1711,14 +1755,24 @@ class _PlaqueAnimOverlay extends Control:
 
 		_atlas = AtlasTexture.new()
 		_atlas.atlas = sheet
-		_atlas.region = Rect2(0, 0, 320, 192)
-		var tr := TextureRect.new()
-		tr.texture = _atlas
-		tr.custom_minimum_size = Vector2(640, 384)
-		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		frame.add_child(tr)
+		_atlas.region = Rect2(26, 0, 268, 192)
+		_tr = TextureRect.new()
+		_tr.texture = _atlas
+		_tr.custom_minimum_size = Vector2(536, 384)
+		_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		frame.add_child(_tr)
 		modulate.a = 0.0
+
+	func _ready() -> void:
+		var vp := get_viewport_rect().size
+		if vp.x > 0.0 and vp.y > 0.0:
+			var max_w := maxf(260.0, vp.x - 140.0)
+			var max_h := maxf(200.0, vp.y - 140.0)
+			var aspect := 268.0 / 192.0
+			var w := minf(minf(max_w, 640.0), max_h * aspect)
+			var h := w / aspect
+			_tr.custom_minimum_size = Vector2(w, h)
 
 	func _gui_input(ev: InputEvent) -> void:
 		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
@@ -1730,7 +1784,7 @@ class _PlaqueAnimOverlay extends Control:
 			queue_free()
 			return
 		var fi := clampi(int(floor(_t / DUR * 64.0)), 0, 63)
-		_atlas.region = Rect2((fi % 8) * 320, (fi / 8) * 192, 320, 192)
+		_atlas.region = Rect2((fi % 8) * 320 + 26, (fi / 8) * 192, 268, 192)
 		if _t < 0.22:
 			modulate.a = clampf(_t / 0.22, 0.0, 1.0)
 		elif _t > DUR - 0.30:

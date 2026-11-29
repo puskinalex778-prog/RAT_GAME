@@ -279,6 +279,91 @@ static func touch_scroll(horizontal := false) -> ScrollContainer:
 		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	return sc
 
+## Обёртка прокрутки со стрелочками ▲/▼ сбоку (или ◀/▶ для горизонтальных вкладок)!
+class ScrollWithArrows extends HBoxContainer:
+	var scroll: ScrollContainer
+	var horizontal := false
+	var btn_prev: Button
+	var btn_next: Button
+	var arrows_box: Control
+	var _hold_dir := 0
+
+	func _init(sc: ScrollContainer, is_horiz := false) -> void:
+		scroll = sc
+		horizontal = is_horiz
+		add_theme_constant_override("separation", 6)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not horizontal:
+			size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+		if horizontal:
+			btn_prev = _mk_arrow("◀", -1)
+			btn_next = _mk_arrow("▶", 1)
+			add_child(btn_prev)
+			scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			add_child(scroll)
+			add_child(btn_next)
+		else:
+			scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			add_child(scroll)
+			var vb := VBoxContainer.new()
+			vb.add_theme_constant_override("separation", 8)
+			vb.alignment = BoxContainer.ALIGNMENT_CENTER
+			btn_prev = _mk_arrow("▲", -1)
+			btn_next = _mk_arrow("▼", 1)
+			vb.add_child(btn_prev)
+			var sp := Control.new()
+			sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			vb.add_child(sp)
+			vb.add_child(btn_next)
+			arrows_box = vb
+			add_child(vb)
+
+	func _mk_arrow(txt: String, dir: int) -> Button:
+		var b := Button.new()
+		b.text = txt
+		b.custom_minimum_size = Vector2(44, 44)
+		b.add_theme_font_size_override("font_size", 20)
+		b.add_theme_stylebox_override("normal", UI.sb(UI.CREAM2, 12, UI.SAGE, 2, 2, 4))
+		b.add_theme_stylebox_override("hover", UI.sb(UI.CREAM, 12, UI.SAGE, 2, 2, 4))
+		b.add_theme_stylebox_override("pressed", UI.sb(UI.SAGE, 12, UI.SAGE_D, 2, 0, 4))
+		b.add_theme_color_override("font_color", UI.BROWN)
+		b.add_theme_color_override("font_hover_color", UI.BROWN)
+		b.add_theme_color_override("font_pressed_color", Color.WHITE)
+		b.pressed.connect(func(): _step(dir * 180))
+		b.button_down.connect(func(): _hold_dir = dir)
+		b.button_up.connect(func(): _hold_dir = 0)
+		return b
+
+	func _step(delta_px: int) -> void:
+		if horizontal:
+			scroll.scroll_horizontal = maxi(0, scroll.scroll_horizontal + delta_px)
+		else:
+			scroll.scroll_vertical = maxi(0, scroll.scroll_vertical + delta_px)
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		if _hold_dir != 0:
+			_step(int(round(_hold_dir * 420.0 * delta)))
+		var child: Control = scroll.get_child(0) as Control if scroll.get_child_count() > 0 else null
+		if child == null:
+			return
+		if horizontal:
+			var overflow := child.size.x > scroll.size.x + 8.0
+			btn_prev.visible = overflow
+			btn_next.visible = overflow
+		else:
+			var overflow := child.size.y > scroll.size.y + 8.0
+			if arrows_box:
+				arrows_box.visible = overflow
+
+static func scroll_box(horizontal := false) -> Dictionary:
+	var sc := touch_scroll(horizontal)
+	var wrap := ScrollWithArrows.new(sc, horizontal)
+	return {"wrap": wrap, "scroll": sc}
+
 static func clear(n: Node) -> void:
 	for c in n.get_children():
 		n.remove_child(c)

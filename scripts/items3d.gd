@@ -261,15 +261,15 @@ static func make(item_id: String, color_idx := 0, hang_up := 3.0) -> Node3D:
 			var trim2 := mat(Color(0.95, 0.91, 0.84), 0.94, "fabric")
 			var layers := 2 if item_id == "hammock_double" else 1
 			var sm2 := mat(col.darkened(0.28), 0.82)
+			var cloths: Array = []
 			for l in layers:
 				var y := 0.35 + l * 1.0
-				cloth(root, 2.55, 1.78, 0.44, fab2, Vector3(0, y, 0))
-				# Аккуратные боковые канты ткани
-				box(root, Vector3(2.58, 0.04, 0.06), trim2, Vector3(0, y, -0.89))
-				box(root, Vector3(2.58, 0.04, 0.06), trim2, Vector3(0, y, 0.89))
+				var cm := cloth(root, 2.55, 1.78, 0.44, fab2, Vector3(0, y, 0))
+				cloths.append(cm)
 				for cx in [-1.28, 1.28]:
 					for cz in [-0.88, 0.88]:
 						strap(root, Vector3(cx, y, cz), Vector3(cx * 1.08, hang_up if l == layers - 1 else y + 1.0, cz * 0.92), sm2)
+			root.set_meta("hammock_cloths", cloths)
 		"tunnel", "tunnel_long":
 			var length := 2.55 if item_id == "tunnel" else 3.45
 			tube(root, 0.48, length, mat(col, 0.94, "fabric"), Vector3.ZERO, 0.0 if item_id == "tunnel" else 0.38)
@@ -568,4 +568,30 @@ static func carrier_box() -> Node3D:
 	box(flap_front, Vector3(1.05, 0.28, 0.07), kraft_trim, Vector3(0, 0.56, -0.84))
 	root.add_child(flap_front)
 
+	return root
+
+## Игровая 3D-дразнилка с пушистым разноцветным пёрышком (для режима «Поиграть»!)
+static func feather_wand() -> Node3D:
+	var root := Node3D.new()
+	root.name = "FeatherWand"
+	var stick_m := mat(Color(0.76, 0.58, 0.36), 0.65, "wood")
+	var cord_m := mat(Color(0.92, 0.88, 0.78), 0.90)
+	var bell_m := mat(Color(0.90, 0.72, 0.26), 0.25, "metal")
+	# Тонкая деревянная палочка уходит вверх и вбок к игроку
+	cyl(root, 0.045, 0.055, 3.2, stick_m, Vector3(0.65, 2.15, 0.45), Vector3(-0.28, 0.0, 0.34), 10)
+	# Ниточка от кончика палочки к пёрышку
+	cyl(root, 0.015, 0.015, 0.78, cord_m, Vector3(0.06, 0.68, 0.04), Vector3(0.0, 0.0, 0.08), 6)
+	# Маленький золотистый бубенчик
+	sph(root, Vector3(0.09, 0.09, 0.09), bell_m, Vector3(0.0, 0.30, 0.0))
+	# Пучок ярких мягких пёрышек (коралловое, мятное, золотое)
+	var plume := Node3D.new()
+	plume.name = "Plume"
+	plume.position = Vector3(0.0, 0.28, 0.0)
+	root.add_child(plume)
+	var f_cols := [Color(0.92, 0.46, 0.34), Color(0.36, 0.72, 0.56), Color(0.96, 0.76, 0.32), Color(0.88, 0.56, 0.68)]
+	for i in f_cols.size():
+		var ang := (float(i) - 1.5) * 0.28
+		var fm := mat(f_cols[i], 0.82)
+		var fmesh := sph(plume, Vector3(0.11, 0.34, 0.035), fm, Vector3(sin(ang) * 0.14, -0.22, cos(ang) * 0.04))
+		fmesh.rotation = Vector3(0.18, ang * 0.6, -ang)
 	return root

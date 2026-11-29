@@ -14,6 +14,7 @@ class BowlCanvas extends Control:
 	func _init() -> void:
 		custom_minimum_size = Vector2(320, 175)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_PASS
 
 	func spawn_drop(col: Color) -> void:
 		for i in 12:
