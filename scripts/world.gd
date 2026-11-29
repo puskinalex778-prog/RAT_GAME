@@ -106,10 +106,8 @@ func _build_env() -> void:
 	lamp.light_color = Color(1.0, 0.86, 0.68)
 	add_child(lamp)
 
-	hand = Items3D.hand()
-	hand.visible = false
-	hand.scale = Vector3.ONE * 0.9
-	add_child(hand)
+	# 3D-рука игрока полностью убрана — с питомцами напрямую взаимодействует сам игрок!
+	hand = null
 	feather_wand = Items3D.feather_wand()
 	feather_wand.visible = false
 	add_child(feather_wand)
@@ -1059,12 +1057,44 @@ func slot_screen_positions(cam: Camera3D, area_filter := "") -> Dictionary:
 	return out
 
 # ---------------------- рука, пёрышко, провис гамака и интерактив комнаты ----------------------
-func show_hand(at: Vector3, on := true) -> void:
-	_hand_visible = on
-	_hand_target = at
-	if on and not hand.visible:
-		hand.position = at + Vector3(0, 2.0, 2.5)
-		hand.visible = true
+func show_hand(_at: Vector3, _on := true) -> void:
+	_hand_visible = false
+	if hand and is_instance_valid(hand):
+		hand.visible = false
+
+## Проецирует касание игрока строго на реальную горизонтальную поверхность (пол 1-го этажа или полки 2-го/3-го этажа)!
+func project_play_surface(ray_o: Vector3, ray_d: Vector3, rat_pos: Vector3, area := "cage") -> Dictionary:
+	if area != "cage":
+		var p0 = Plane(Vector3.UP, 0.0).intersects_ray(ray_o, ray_d)
+		if p0 == null:
+			return {"ok": false}
+		var pt: Vector3 = p0
+		pt.x = clampf(pt.x, PEN_C.x - 4.8, PEN_C.x + 4.8)
+		pt.z = clampf(pt.z, PEN_C.z - 4.8, PEN_C.z + 4.8)
+		pt.y = 0.0
+		return {"ok": true, "pos": pt, "y": 0.0}
+
+	# Определяем, на какой реальной горизонтальной поверхности стоит крыска (учитываем 1-й, 2-й и 3-й этажи!)
+	var surf_y := 0.0
+	var min_x := -HALF_X + 0.72
+	var max_x := HALF_X - 0.72
+	var min_z := -HALF_Z + 0.65
+	var max_z := HALF_Z - 0.65
+	if level >= 3 and absf(rat_pos.y - 10.0) <= 0.45 and rat_pos.x <= -1.9:
+		surf_y = 10.0; min_x = -5.45; max_x = -2.55; min_z = -2.45; max_z = 2.05
+	elif level >= 3 and absf(rat_pos.y - 6.8) <= 0.45 and rat_pos.x >= 1.9:
+		surf_y = 6.8; min_x = 2.55; max_x = 5.45; min_z = -2.45; max_z = 2.05
+	elif level >= 2 and absf(rat_pos.y - 3.6) <= 0.45 and rat_pos.x <= -1.9:
+		surf_y = 3.6; min_x = -5.45; max_x = -2.55; min_z = -2.45; max_z = 2.05
+
+	var hit = Plane(Vector3.UP, surf_y).intersects_ray(ray_o, ray_d)
+	if hit == null:
+		return {"ok": false}
+	var pt2: Vector3 = hit
+	pt2.x = clampf(pt2.x, min_x, max_x)
+	pt2.z = clampf(pt2.z, min_z, max_z)
+	pt2.y = surf_y
+	return {"ok": true, "pos": pt2, "y": surf_y}
 
 func show_feather(at: Vector3, on := true) -> void:
 	_feather_visible = on
@@ -1136,12 +1166,8 @@ func trigger_drawer_secret() -> void:
 
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
-	if hand.visible:
-		var tgt := _hand_target if _hand_visible else _hand_target + Vector3(0, 2.5, 3.0)
-		hand.position = hand.position.lerp(tgt, 1.0 - exp(-5.0 * dt))
-		hand.rotation.y = 0.0
-		if not _hand_visible and hand.position.distance_to(tgt) < 0.3:
-			hand.visible = false
+	if hand and is_instance_valid(hand) and hand.visible:
+		hand.visible = false
 	# Живое 3D-пёрышко в режиме «Поиграть»!
 	if feather_wand and feather_wand.visible:
 		_feather_t += dt

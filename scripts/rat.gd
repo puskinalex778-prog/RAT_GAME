@@ -419,6 +419,12 @@ func _move(dt: float) -> void:
 			_next_segment()
 
 func _process_play_chase(dt: float) -> void:
+	# Страховка: крыска при игре с пёрышком ВСЕГДА строго на твёрдой поверхности (1, 2 или 3 этаж), НИКОГДА в воздухе!
+	if not world.is_supported_pos(global_position, area()):
+		descend_for_play()
+		return
+	global_position.y = _play_target.y
+	pitch = 0.0
 	var d := _play_target - global_position
 	d.y = 0.0
 	var dist := d.length()
@@ -608,6 +614,10 @@ func _arrive() -> void:
 		"hand_treat_go":
 			_at_hand()
 			_receive_treat()
+		"play_ready":
+			pitch = 0.0
+			controlled = "play"
+			_set_activity("stand", 1.5)
 		"carry_treat_eat":
 			controlled = ""
 			var sid_t: String = goal.get("slot", "")
@@ -1026,10 +1036,39 @@ func cmd_call() -> String:
 	Game.change_trust(data, 0.8)
 	return "%s повернула ушки, встала столбиком и прислушалась к твоему голосу." % display_name()
 
+func is_climbing() -> bool:
+	return (moving and seg_type == "climb") or (cur_node in World.CLIMB_ONLY_NODES)
+
+func descend_for_play() -> void:
+	wake()
+	if not world.is_supported_pos(global_position, area()) or spot != "" or is_climbing():
+		spot = ""
+		var safe_n := world.nearest_node(Vector3(global_position.x, 0.0, global_position.z), area())
+		if safe_n != "":
+			if not go_to(safe_n, {"type": "play_ready", "run": true}):
+				global_position = world.nodes[safe_n]
+				cur_node = safe_n
+				pitch = 0.0
+
 func cmd_play_at(world_pt: Vector3) -> void:
 	wake()
+	# Если крыска на прутьях или в гамаке (не на горизонтальной поверхности) — сначала спускается на пол, а потом бежит за пёрышком!
+	if not world.is_supported_pos(global_position, area()) or spot != "" or is_climbing():
+		_play_target = world_pt
+		_has_play_target = true
+		if not moving or goal.get("type", "") != "play_ready":
+			spot = ""
+			var safe_n := world.nearest_node(Vector3(global_position.x, 0.0, global_position.z), area())
+			if safe_n != "":
+				if not go_to(safe_n, {"type": "play_ready", "run": true}):
+					global_position = world.nodes[safe_n]
+					cur_node = safe_n
+					pitch = 0.0
+					controlled = "play"
+		return
 	moving = false
 	path.clear()
+	pitch = 0.0
 	controlled = "play"
 	_play_target = world_pt
 	_has_play_target = true

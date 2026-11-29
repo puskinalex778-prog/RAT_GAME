@@ -173,14 +173,15 @@ func _run() -> void:
 		_req(Game.call("has_cage_upgrade", uid), "has_cage_upgrade failed for " + uid)
 	_req(rat.model._tail_idx.size() == 8, "Expected 8 tail bones for rope tail physics")
 
-	# Проверка v2.7: 1-этажная стартовая клетка, скрытый верхний ряд камеры без выбора крыски, все 7 интерактивных тренировок
+	# Проверка v2.7 / v3.1: 1-этажная стартовая клетка, единая кнопка камеры слева, скрытый правый блок без выбора крыски, все 7 тренировок
 	_req(absf(float(w.get("H")) - 6.8) < 0.2 or int(Game.state.cage.level) >= 2, "Level 1 cage should be 1-story (H=6.8)")
 	main.call("select_rat", null)
 	await process_frame
-	_req(hud.get("cam_box") != null and not bool(hud.get("cam_box").visible), "cam_box should be hidden when no rat is selected")
+	_req(hud.get("cam_toggle_btn") != null and bool(hud.get("cam_toggle_btn").visible), "cam_toggle_btn should be visible on top-left")
+	_req(hud.get("pet_drawer_wrap") != null and not bool(hud.get("pet_drawer_wrap").visible), "pet_drawer_wrap drawer should be hidden when no rat is selected")
 	main.call("select_rat", rat)
 	await process_frame
-	_req(bool(hud.get("cam_box").visible), "cam_box should appear when a rat is selected")
+	_req(bool(hud.get("pet_drawer_wrap").visible), "pet_drawer_wrap drawer should appear when a rat is selected")
 	var tt_cls = load("res://scripts/ui/trick_training.gd")
 	for tid in Data.TRICKS:
 		tt_cls.open_trick(hud, rat, tid)
@@ -350,6 +351,25 @@ func _run() -> void:
 			tut.call("notify_returned_to_cage")
 	_req(not bool(tut.get("active")) and bool(Game.get("state").get("tutorial_done", false)), "GuidedTutorial did not complete all 8 steps")
 
+	# v3.1 проверки: без 3D-рук, заземлённая игра пёрышком (1/2/3 этаж), гардероб, любимая игрушка через несколько дней, 12 приветствий
+	_req(w.get("hand") == null, "3D player hand must be removed in v3.1")
+	var surf_res: Dictionary = w.call("project_play_surface", Vector3(0.0, 2.0, 22.0), Vector3(0.0, -0.05, -1.0), Vector3(0.0, 0.0, 0.0), "cage")
+	_req(bool(surf_res.get("ok", false)), "project_play_surface should succeed for cage ray")
+	var surf_y: float = float(surf_res.get("y", -1.0))
+	_req(absf(surf_y - 0.0) < 0.05 or absf(surf_y - 3.6) < 0.05 or absf(surf_y - 6.8) < 0.05 or absf(surf_y - 10.0) < 0.05, "Feather play surface must stay on floor/shelf, got y=%.2f" % surf_y)
+	hud_n.call("open_wardrobe", r_node)
+	await process_frame
+	hud_n.call("_close_modal")
+	var g_set := {}
+	var prev_g := ""
+	var lr_arr: Array = Game.call("live_rats")
+	for _gi in 40:
+		var g_txt: String = str(Game.call("pick_return_greeting", lr_arr))
+		_req(g_txt != "" and g_txt != prev_g, "Return greeting empty or repeated consecutively")
+		prev_g = g_txt
+		g_set[g_txt] = true
+	_req(g_set.size() >= 8, "Expected varied return greetings from 12 templates, got %d" % g_set.size())
+	_req(hud_n.get("album_left_btn") != null and bool(hud_n.get("album_left_btn").visible), "album_left_btn should be visible on top-left")
 	_req(Game.call("save_game"), "save_game failed")
 
 	main.queue_free()

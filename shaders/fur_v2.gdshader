@@ -106,21 +106,21 @@ void fragment() {
 	float fur_r = texture(fur_rough_tex, tex_uv).r;
 
 	vec3 col = coat_color(UV);
-	// Мягкий направленный ворс + лёгкие завитки рекса
+	// Мягкий направленный ворс + лёгкие завитки рекса (без пластикового блеска!)
 	float wave = rex * (0.5 + 0.5 * sin(UV.y * 55.0 + 4.5 * vnoise2(UV * 12.0)));
-	col *= mix(0.88, 1.03, fur_b) * (1.0 - 0.09 * wave);
+	col *= mix(0.84, 1.04, fur_b) * (1.0 - 0.10 * wave);
 
 	// Мягкий объём сверху-вниз, чтобы даже белая шерсть всегда читалась рельефно
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	col *= mix(0.82, 1.0, clamp(wn.y * 0.5 + 0.55, 0.0, 1.0));
+	col *= mix(0.80, 1.0, clamp(wn.y * 0.5 + 0.55, 0.0, 1.0));
 
 	// Деликатный бархатистый ореол по силуэту без пересвета
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
-	col = mix(col, min(vec3(0.95), col * 1.08 + vec3(0.02)), fres * 0.24);
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
+	col = mix(col, min(vec3(0.95), col * 1.09 + vec3(0.02)), fres * 0.26);
 	col = mix(col, col * vec3(0.86, 0.82, 0.76), dirt);
 	col += highlight * vec3(0.09, 0.07, 0.02) * (0.45 + fres);
 
 	ALBEDO = clamp(col, vec3(0.0), vec3(0.93));
-	ROUGHNESS = clamp(mix(0.82, 0.96, fur_r) - 0.10 * rex, 0.50, 0.98);
-	SPECULAR = 0.16;
+	ROUGHNESS = clamp(mix(0.88, 0.99, fur_r) - 0.06 * rex, 0.72, 0.99);
+	SPECULAR = 0.08;
 }

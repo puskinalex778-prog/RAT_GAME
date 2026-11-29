@@ -18,6 +18,7 @@ const DAY := 86400.0
 
 var state: Dictionary = {}
 var return_summary: Array = []
+var return_greeting := ""
 var rng := RandomNumberGenerator.new()
 var time_offset := 0.0 # для тестов: сдвиг «текущего» времени
 var _sim_acc := 0.0
@@ -40,6 +41,7 @@ func now() -> float:
 # =====================================================================
 func new_state() -> Dictionary:
 	return_summary.clear()
+	return_greeting = ""
 	var s := {
 		"version": SAVE_VERSION, "created": now(), "last_time": now(), "coins": 100,
 		"rats": [], "next_id": 1, "memorials": [],
@@ -576,13 +578,19 @@ func rat_used_toy(r: Dictionary, item_id: String) -> void:
 	r.toy_counts[item_id] = int(r.toy_counts.get(item_id, 0)) + 1
 	r.stress = maxf(0.0, float(r.stress) - 2.0)
 	if r.fav_toy == "":
+		# Любимая игрушка проявляется не сразу, а спустя несколько дней знакомства с крыской!
+		var lived_days := (now() - float(r.get("adopted_at", now()))) / DAY
+		var seen_arr: Array = state.get("days_seen", [])
+		var seen_days := seen_arr.size()
+		if lived_days < 2.5 and seen_days < 3:
+			return
 		var best := ""
 		var bv := 0
 		for k in r.toy_counts:
 			if int(r.toy_counts[k]) > bv:
 				bv = int(r.toy_counts[k])
 				best = k
-		if bv >= 4:
+		if bv >= 5:
 			r.fav_toy = best
 			toast.emit("Похоже, любимая игрушка %s — %s!" % [r.name, Data.ITEMS[best].name.to_lower()])
 			Sfx.play("sparkle")
@@ -970,6 +978,7 @@ static func stage_name(age: float) -> String:
 func apply_offline() -> void:
 	var elapsed := now() - float(state.get("last_time", now()))
 	return_summary.clear()
+	return_greeting = ""
 	if elapsed < 120.0:
 		return
 	var sim_t := minf(elapsed, OFFLINE_CAP)
@@ -988,30 +997,92 @@ func apply_offline() -> void:
 		r.satiety = maxf(float(r.satiety), floor_need)
 		r.hydration = maxf(float(r.hydration), floor_need)
 		r.health = maxf(float(r.health), 70.0 if comfort_mode() else 50.0)
-	if elapsed > 3600.0:
+	if elapsed >= 3600.0:
 		_make_return_summary(elapsed)
 	state.last_time = now()
 	changed.emit()
+
+func format_pet_names(rats: Array) -> String:
+	var names: Array[String] = []
+	for r in rats:
+		names.append(str(r.name))
+	if names.is_empty():
+		return "твои крыски"
+	if names.size() == 1:
+		return names[0]
+	if names.size() == 2:
+		return "%s и %s" % [names[0], names[1]]
+	return ", ".join(names.slice(0, names.size() - 1)) + " и " + names[-1]
+
+func pick_return_greeting(rats: Array) -> String:
+	var names := format_pet_names(rats)
+	var multi := rats.size() > 1
+	var female := (not multi) and (not rats.is_empty()) and str(rats[0].get("sex", "m")) == "f"
+	var miss := "очень соскучились" if multi else ("очень соскучилась" if female else "очень соскучился")
+	var wait := "ждали" if multi else ("ждала" if female else "ждал")
+	var ran := "выбежали" if multi else ("выбежала" if female else "выбежал")
+	var glad := "обрадовались" if multi else ("обрадовалась" if female else "обрадовался")
+	var sniff := "зашевелили" if multi else ("зашевелила" if female else "зашевелил")
+	var woke := "проснулись" if multi else ("проснулась" if female else "проснулся")
+	var washed := "умыли мордочки" if multi else ("умыла мордочку" if female else "умыл мордочку")
+	var stood := "поднялись" if multi else ("поднялась" if female else "поднялся")
+	var squeak := "тихонько попискивают" if multi else "тихонько попискивает"
+	var look := "поглядывали" if multi else ("поглядывала" if female else "поглядывал")
+	var greet := "поздороваться"
+
+	var templates: Array[String] = [
+		"Ура, ты снова в комнате! %s %s по тебе!" % [names, miss],
+		"С возвращением домой! %s уже давно %s тебя у прутьев клетки." % [names, wait],
+		"Как здорово, что ты заглянул(а)! %s радостно %s усиками, едва услышав твои шаги." % [names, sniff],
+		"Привет! %s сразу %s из домика, чтобы %s с тобой!" % [names, ran, greet],
+		"Наконец-то ты дома! %s всё это время %s на дверь — %s!" % [names, look, miss],
+		"С возвращением в уютную комнату! %s так %s твоему приходу, что аж хвостик задвигался!" % [names, glad],
+		"А вот и ты! %s успели немного подремать в гамаке, но сразу %s, почуяв тебя." % [names, woke] if multi else ("А вот и ты! %s немного подремала в гамаке, но сразу %s, почуяв тебя." % [names, woke] if female else "А вот и ты! %s немного подремал в гамаке, но сразу %s, почуяв тебя." % [names, woke]),
+		"Ура, снова вместе! %s %s по твоим тёплым рукам и ласке." % [names, miss],
+		"Добро пожаловать обратно! %s %s и уже ждут угощений у дверцы!" % [names, washed] if multi else "Добро пожаловать обратно! %s %s и уже ждёт угощений у дверцы!" % [names, washed],
+		"Как тебя не хватало! %s %s от радости — скорее погладь пушистиков!" % [names, squeak] if multi else "Как тебя не хватало! %s %s от радости — скорее погладь пушистика!" % [names, squeak],
+		"Ты вернулся(лась)! %s сразу %s на задние лапки, чтобы поскорее тебя увидеть!" % [names, stood],
+		"С возвращением! В комнате сразу стало теплее — %s %s и уже готовятся к играм!" % [names, miss] if multi else "С возвращением! В комнате сразу стало теплее — %s %s и уже готовится к играм!" % [names, miss],
+	]
+	var prev_idx := int(state.flags.get("last_return_greet", -1))
+	var idx := rng.randi() % templates.size()
+	if idx == prev_idx:
+		idx = (idx + 1) % templates.size()
+	state.flags["last_return_greet"] = idx
+	return templates[idx]
 
 func _make_return_summary(elapsed: float) -> void:
 	var rats := live_rats()
 	if rats.is_empty():
 		return
+	return_greeting = pick_return_greeting(rats)
 	var hours := int(elapsed / 3600.0)
-	return_summary.append("Тебя не было %s. Вот что происходило:" % (("%d ч" % hours) if hours < 48 else ("%d дн" % (hours / 24))))
-	var pool := [
-		"{a} перетаскала бумагу в домик и устроила гнездо.", "{a} и {b} спали в обнимку в гамаке.",
-		"{a} обследовала каждую полку и проверила все туннели.", "{a} спрятала кусочек корма в тайник.",
-		"{a} долго умывала мордочку и вычёсывала шерсть.", "{a} и {b} устроили дружескую возню.",
-		"{a} ждала тебя у дверцы клетки, принюхиваясь.", "{b} вылизала ушки {a} — настоящая дружба!",
-	]
-	pool.shuffle()
-	for i in mini(3, pool.size()):
+	return_summary.append("Тебя не было %s. Вот что происходило в комнате:" % (("%d ч" % hours) if hours < 48 else ("%d дн" % (hours / 24))))
+	var indices := [0, 1, 2, 3, 4, 5, 6, 7]
+	indices.shuffle()
+	for i in mini(3, indices.size()):
 		var a: Dictionary = rats[rng.randi() % rats.size()]
 		var b: Dictionary = rats[(rats.find(a) + 1) % rats.size()]
-		if rats.size() == 1 and "{b}" in pool[i]:
-			continue
-		return_summary.append("• " + pool[i].format({"a": a.name, "b": b.name}))
+		var fa := str(a.get("sex", "m")) == "f"
+		var fb := str(b.get("sex", "m")) == "f"
+		var line := ""
+		match int(indices[i]):
+			0: line = "%s %s бумагу в домик и %s гнездо." % [a.name, "перетаскала" if fa else "перетаскал", "устроила" if fa else "устроил"]
+			1:
+				if rats.size() == 1: continue
+				line = "%s и %s спали в обнимку в гамаке." % [a.name, b.name]
+			2: line = "%s %s каждую полку и %s все туннели." % [a.name, "обследовала" if fa else "обследовал", "проверила" if fa else "проверил"]
+			3: line = "%s %s кусочек корма в тайник." % [a.name, "спрятала" if fa else "спрятал"]
+			4: line = "%s долго %s мордочку и %s шерсть." % [a.name, "умывала" if fa else "умывал", "вычёсывала" if fa else "вычёсывал"]
+			5:
+				if rats.size() == 1: continue
+				line = "%s и %s устроили дружескую возню." % [a.name, b.name]
+			6: line = "%s %s тебя у дверцы клетки, принюхиваясь." % [a.name, "ждала" if fa else "ждал"]
+			7:
+				if rats.size() == 1: continue
+				line = "%s %s ушки %s — настоящая дружба!" % [b.name, "вылизала" if fb else "вылизал", a.name]
+		if line != "":
+			return_summary.append("• " + line)
 	if float(state.cage.bowl.pellets) < 30:
 		return_summary.append("• Миска почти пуста — крыски будут рады ужину.")
 	if float(state.cage.water.fresh) < 50:

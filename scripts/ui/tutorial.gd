@@ -47,7 +47,7 @@ const STEPS := [
 	{
 		"id": "open_shop",
 		"title": "Шаг 6 из 8: Магазин",
-		"desc": "Загляни в «Магазин» — там корма, домики, 2-й и 3-й этажи клетки, подстилки и 3D-наряды!",
+		"desc": "Загляни в «Магазин» — здесь есть корм, аксессуары для клетки, расширение клетки и одежда!",
 		"pointer": "👇 Нажми «Магазин»!",
 		"kind": "btn",
 		"btn": "shop",
@@ -174,9 +174,12 @@ func _apply_step() -> void:
 	visible = true
 	if st.has("voice"):
 		Sfx.play_voice_once(str(st.voice))
-	# Для шага «Угостить» убеждаемся, что крыска выбрана (и панель действий видна!)
-	if str(st.id) == "treat_rat" and main.selected == null and not main.rat_nodes().is_empty():
-		main.select_rat(main.rat_nodes()[0])
+	# Для шага «Угостить» убеждаемся, что крыска выбрана и боковая панель питомца раскрыта на вкладке «Общение»!
+	if str(st.id) == "treat_rat":
+		if main.selected == null and not main.rat_nodes().is_empty():
+			main.select_rat(main.rat_nodes()[0])
+		if hud.has_method("set_pet_drawer_open"):
+			hud.set_pet_drawer_open(true, "social")
 	if str(st.id) == "pet_rat":
 		_pets_baseline = int(Game.state.counters.get("pets", 0))
 	_update_layout()

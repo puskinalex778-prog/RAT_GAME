@@ -216,7 +216,7 @@ func play_clip(clip_name: String, speed := 1.0, immediate := false) -> void:
 	var eff_speed := (speed * 0.45) if reduced_motion else speed
 	if current_clip != target_name or not anim_player.is_playing():
 		current_clip = target_name
-		anim_player.play(target_name, 0.0 if immediate else 0.22, eff_speed)
+		anim_player.play(target_name, 0.0 if immediate else 0.30, eff_speed)
 	else:
 		anim_player.speed_scale = eff_speed
 

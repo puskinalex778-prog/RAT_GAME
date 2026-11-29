@@ -69,11 +69,21 @@ func _ready() -> void:
 	hud.main = self
 	add_child(hud)
 	if not bool(Game.state.intro_done):
-		# Прячем первую крыску до завершения выбора в зоомагазине и кат-сцены прибытия
+		for r in rats.values():
+			r.visible = false
+	if not LoadingScreen.skip_next and DisplayServer.get_name() != "headless":
+		var ls := hud.show_loading_screen()
+		ls.entered.connect(_post_load_flow)
+	else:
+		LoadingScreen.skip_next = false
+		_post_load_flow()
+
+func _post_load_flow() -> void:
+	if not bool(Game.state.intro_done):
 		for r in rats.values():
 			r.visible = false
 		hud.start_intro()
-	elif not Game.return_summary.is_empty():
+	elif Game.return_greeting != "" or not Game.return_summary.is_empty():
 		hud.show_summary()
 	elif not bool(Game.state.get("tutorial_done", false)) and hud.tutorial:
 		call_deferred("_start_guided_tutorial")
@@ -396,19 +406,17 @@ func _try_pet_rat(r: Rat, pos: Vector2, amount: float) -> bool:
 	return true
 
 func _try_play(pos: Vector2) -> bool:
+	if selected == null or not is_instance_valid(selected):
+		return false
 	var ray_o := rig.cam.project_ray_origin(pos)
 	var ray_d := rig.cam.project_ray_normal(pos)
-	var plane := Plane(Vector3.UP, selected.global_position.y)
-	var hit = plane.intersects_ray(ray_o, ray_d)
-	if hit == null:
+	# Если крыска была на прутьях или в гамаке — сначала спускаем её на твёрдую поверхность, а пёрышко держим на полу (y=0)!
+	var on_surface := world.is_supported_pos(selected.global_position, selected.area()) and selected.spot == "" and not selected.is_climbing()
+	var ref_pos := selected.global_position if on_surface else Vector3(0.0, 0.0, 0.0)
+	var proj := world.project_play_surface(ray_o, ray_d, ref_pos, selected.area())
+	if not bool(proj.get("ok", false)):
 		return false
-	var pt: Vector3 = hit
-	if selected.area() == "cage":
-		pt.x = clampf(pt.x, -World.HALF_X + 0.7, World.HALF_X - 0.7)
-		pt.z = clampf(pt.z, -World.HALF_Z + 0.7, World.HALF_Z - 0.7)
-	else:
-		pt.x = clampf(pt.x, World.PEN_C.x - 4.8, World.PEN_C.x + 4.8)
-		pt.z = clampf(pt.z, World.PEN_C.z - 4.8, World.PEN_C.z + 4.8)
+	var pt: Vector3 = proj.pos
 	selected.cmd_play_at(pt)
 	world.show_feather(pt, true)
 	return true

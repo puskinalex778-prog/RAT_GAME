@@ -14,6 +14,7 @@ class LiveTrick3DOverlay extends Control:
 	var active := true
 	var t := 0.0
 	var hits := 0
+	var misses := 0
 	var need := 3
 	var _done_delay := -1.0
 
@@ -127,7 +128,7 @@ class LiveTrick3DOverlay extends Control:
 		info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var tinfo: Dictionary = Data.TRICKS.get(trick_id, {"name": "Трюк"})
 		var head_row := UI.hb(10)
-		title_lbl = UI.lbl("3D-тренировка: %s — %s" % [rat.display_name(), str(tinfo.name)], 22, UI.BROWN, false, true)
+		title_lbl = UI.lbl("Тренировка: %s — %s" % [rat.display_name(), str(tinfo.name)], 22, UI.BROWN, false, true)
 		title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		prog_lbl = UI.lbl("0 / 3", 20, UI.SAGE_D, false, true)
 		head_row.add_child(title_lbl)
@@ -211,8 +212,8 @@ class LiveTrick3DOverlay extends Control:
 				Items3D.sph(prop_target, Vector3.ONE * 0.26, ball_m, Vector3(0.0, 0.46, 0.0))
 				prop_target.position = target_pts[0]
 				props_root.add_child(prop_target)
-				hint_lbl.text = "Нажми прямо на мятный 3D-шарик в клетке (или кнопку ниже), чтобы крыска коснулась его носиком!"
-				bottom_bar.add_child(UI.btn("Коснуться 3D-мишени!", "icons/training_target", func(): _action_target(), "primary", 54))
+				hint_lbl.text = "Нажми прямо на мятный шарик в клетке (или кнопку ниже), чтобы крыска коснулась его носиком!"
+				bottom_bar.add_child(UI.btn("Коснуться мишени!", "icons/training_target", func(): _action_target(), "primary", 54))
 
 			"spin":
 				need = 3
@@ -220,7 +221,7 @@ class LiveTrick3DOverlay extends Control:
 				spin_accum = 0.0
 				prop_treat = _make_treat_prop()
 				prop_treat.position = base_pos + Vector3(0.95, 0.62, 0.0)
-				hint_lbl.text = "Веди пальцем по экрану (или нажимай кнопку) — крыска закружится за 3D-лакомством!"
+				hint_lbl.text = "Веди пальцем по экрану (или нажимай кнопку) — крыска закружится за лакомством!"
 				bottom_bar.add_child(UI.btn("↻ Крутить лакомство вокруг крыски", "icons/fruit_treat", func(): _action_spin_step(), "primary", 54))
 
 			"stand":
@@ -231,7 +232,7 @@ class LiveTrick3DOverlay extends Control:
 				prop_treat.position = base_pos + Vector3(0.0, 0.65, 0.55)
 				rat.yaw = PI
 				rat_target_yaw = PI
-				hint_lbl.text = "Удерживай кнопку (или экран), чтобы поднять 3D-лакомство вверх — крыска встанет в стойку «Столбик»!"
+				hint_lbl.text = "Удерживай кнопку (или экран), чтобы поднять лакомство вверх — крыска встанет в стойку «Столбик»!"
 				var hold_b := UI.btn("↑ Удерживай: поднять лакомство!", "icons/fruit_treat", func(): pass, "primary", 56)
 				hold_b.button_down.connect(func(): stand_hold = true)
 				hold_b.button_up.connect(func(): stand_hold = false)
@@ -270,7 +271,7 @@ class LiveTrick3DOverlay extends Control:
 					btn_controls.append(bb)
 				btn_active = randi() % 3
 				_sync_3d_buttons()
-				hint_lbl.text = "Нажми на светящуюся 3D-кнопку в клетке (или кнопку снизу) — крыска нажмёт её лапкой!"
+				hint_lbl.text = "Нажми на светящуюся кнопку в клетке (или кнопку снизу) — крыска нажмёт её лапкой!"
 
 			"fetch":
 				need = 2
@@ -287,8 +288,8 @@ class LiveTrick3DOverlay extends Control:
 				Items3D.sph(prop_ball, Vector3.ONE * 0.24, Items3D.mat(Color(0.86, 0.50, 0.28), 0.55), Vector3(0, 0.24, 0))
 				prop_ball.position = base_pos + Vector3(-1.1, 0.0, 0.45)
 				props_root.add_child(prop_ball)
-				hint_lbl.text = "Нажми «Бросить мячик!» — 3D-крыска догонит его и принесёт в корзинку!"
-				var fb := UI.btn("Бросить 3D-мячик!", "icons/training_target", func(): _action_fetch(), "primary", 54)
+				hint_lbl.text = "Нажми «Бросить мячик!» — крыска догонит его и принесёт в корзинку!"
+				var fb := UI.btn("Бросить мячик!", "icons/training_target", func(): _action_fetch(), "primary", 54)
 				bottom_bar.add_child(fb)
 				btn_controls.append(fb)
 
@@ -306,7 +307,7 @@ class LiveTrick3DOverlay extends Control:
 				rat.yaw = -PI * 0.5
 				rat_target_yaw = -PI * 0.5
 				main.rig.t_dist = 6.2
-				hint_lbl.text = "Поочерёдно нажимай «◀ Левая лапка» и «Правая лапка ▶», чтобы 3D-крыска прошла по мостику!"
+				hint_lbl.text = "Поочерёдно нажимай «◀ Левая лапка» и «Правая лапка ▶», чтобы крыска прошла по мостику!"
 				var bl := UI.btn("◀ Левая лапка", "", func(): _action_bridge(0), "primary", 54)
 				var br := UI.btn("Правая лапка ▶", "", func(): _action_bridge(1), "secondary", 54)
 				bottom_bar.add_child(bl)
@@ -371,14 +372,17 @@ class LiveTrick3DOverlay extends Control:
 				rat.model.play_clip("Rear_Beg", 1.15)
 				rat.spawn_pet_emoji()
 				rat.spawn_pet_emoji()
-			hint_lbl.text = "Браво! %s блестяще выполнила трюк! ♥" % rat.display_name()
-			_done_delay = 1.35
+			var verb := "выполнила" if str(rat.data.get("sex", "m")) == "f" else "выполнил"
+			hint_lbl.text = "Браво! %s блестяще %s трюк! ♥" % [rat.display_name(), verb]
+			_done_delay = 0.95
 
 	func _action_come() -> void:
 		if not active:
 			return
 		var u := 0.5 + 0.5 * sin(ring_phase)
-		if absf(u - 0.5) <= 0.22:
+		var tol := 0.28 if misses >= 3 else 0.22
+		if absf(u - 0.5) <= tol:
+			misses = 0
 			var frac := float(hits + 1) / float(need)
 			rat_target_pos = base_pos + Vector3(lerpf(-2.4, 1.35, frac), 0.0, lerpf(-0.7, 0.45, frac))
 			rat_target_yaw = atan2(-(rat_target_pos.x - rat.position.x), -(rat_target_pos.z - rat.position.z))
@@ -386,8 +390,12 @@ class LiveTrick3DOverlay extends Control:
 			rat_pose_t = 0.75
 			_ok_step("Отлично! %s радостно бежит на зов! (%d/%d)" % [rat.display_name(), hits + 1, need])
 		else:
+			misses += 1
 			Sfx.play("click", 0.72)
-			hint_lbl.text = "Подожди, пока золотой маркер войдёт в зелёную зону!"
+			if misses >= 3:
+				hint_lbl.text = "Ничего страшного — держи ещё попытки! Лови зелёную зону!"
+			else:
+				hint_lbl.text = "Подожди, пока золотой маркер войдёт в зелёную зону!"
 
 	func _action_target() -> void:
 		if not active or prop_target == null:
@@ -401,7 +409,7 @@ class LiveTrick3DOverlay extends Control:
 		rat_pose_clip = "Rear_Beg"
 		rat_pose_t = 0.65
 		target_idx = (target_idx + 1) % target_pts.size()
-		_ok_step("Буп носиком по 3D-шарику! (%d/%d)" % [hits + 1, need])
+		_ok_step("Буп носиком по шарику! (%d/%d)" % [hits + 1, need])
 		if active:
 			prop_target.position = target_pts[target_idx]
 
@@ -411,7 +419,7 @@ class LiveTrick3DOverlay extends Control:
 		spin_accum += TAU
 		rat_pose_clip = "Walk_Scurry"
 		rat_pose_t = 0.9
-		_ok_step("Красивый 3D-поворот вокруг себя! (%d/%d)" % [hits + 1, need])
+		_ok_step("Красивый поворот вокруг себя! (%d/%d)" % [hits + 1, need])
 
 	func _action_button(idx: int) -> void:
 		if not active:
@@ -432,7 +440,7 @@ class LiveTrick3DOverlay extends Control:
 			_ok_step("Кнопка нажата лапкой! (%d/%d)" % [hits + 1, need])
 		else:
 			Sfx.play("click", 0.72)
-			hint_lbl.text = "Нажми именно на светящуюся 3D-кнопку!"
+			hint_lbl.text = "Нажми именно на светящуюся кнопку!"
 
 	func _action_fetch() -> void:
 		if not active:
@@ -465,7 +473,7 @@ class LiveTrick3DOverlay extends Control:
 			if btn_controls.size() >= 2:
 				hud._set_btn_style(btn_controls[0], "primary" if bridge_side == 0 else "secondary")
 				hud._set_btn_style(btn_controls[1], "primary" if bridge_side == 1 else "secondary")
-			_ok_step("Уверенный шаг по 3D-мостику! (%d/%d)" % [bridge_step, need])
+			_ok_step("Уверенный шаг по мостику! (%d/%d)" % [bridge_step, need])
 		else:
 			Sfx.play("click", 0.72)
 			hint_lbl.text = "Теперь нажми: %s!" % ("◀ Левая лапка" if bridge_side == 0 else "Правая лапка ▶")
@@ -506,7 +514,7 @@ class LiveTrick3DOverlay extends Control:
 					spin_accum += dx * 0.022
 					var turns := int(floor(spin_accum / TAU))
 					if turns > hits:
-						_ok_step("3D-поворот выполнен! (%d/%d)" % [turns, need])
+						_ok_step("Поворот выполнен! (%d/%d)" % [turns, need])
 			"stand":
 				if pressed:
 					stand_hold = true
@@ -586,7 +594,7 @@ class LiveTrick3DOverlay extends Control:
 						stand_fill = minf(1.0, stand_fill + dt * 0.48)
 						_sync_progress()
 						if stand_fill >= 1.0:
-							_ok_step("Идеальная 3D-стойка «Столбик»!")
+							_ok_step("Идеальная стойка «Столбик»!")
 				if prop_treat:
 					prop_treat.position = base_pos + Vector3(0.0, stand_h, 0.45)
 					prop_treat.rotation.y += dt * 2.4
@@ -622,17 +630,25 @@ class LiveTrick3DOverlay extends Control:
 						prop_ball.position = prop_basket.position + Vector3(0.0, 0.14, 0.0)
 						ball_state = "ready"
 						if not btn_controls.is_empty():
-							btn_controls[0].text = "Бросить 3D-мячик!"
+							btn_controls[0].text = "Бросить мячик!"
 						_ok_step("Умничка! Мячик в корзинке! (%d/%d)" % [hits + 1, need])
 
 	func _complete_reward() -> void:
 		var use_t := int(Game.state.food.get("treat", 0)) > 0
 		var r1 := Game.train_trick(rat.data, trick_id, use_t)
 		var r2 := Game.train_trick(rat.data, trick_id, false)
-		var out_msg: String = str(r2.msg) if bool(r2.get("ok", false)) else str(r1.msg)
+		var prog := int(r2.get("progress", r1.get("progress", 0.0)))
+		var learned := bool(r1.get("learned_now", false)) or bool(r2.get("learned_now", false))
+		var tname := str(Data.TRICKS.get(trick_id, {}).get("name", trick_id))
+		var out_msg := ""
+		if learned:
+			out_msg = "Достижение! %s полностью освоил(а) трюк «%s»! (+20 монет)" % [rat.display_name(), tname]
+		else:
+			out_msg = "Тренировка «%s» выполнена! Прогресс %s: %d%%" % [tname, rat.display_name(), prog]
 		if is_instance_valid(rat):
 			rat.model.drop_held()
-		close_session(true, out_msg)
+		# Автоматически закрываем тренировку и возвращаем игрока в комнату с уведомлением!
+		close_session(false, out_msg)
 
 	func close_session(reopen_list := false, toast_msg := "") -> void:
 		if is_instance_valid(rat):

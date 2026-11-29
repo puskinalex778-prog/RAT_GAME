@@ -177,17 +177,22 @@ static func bar(v: float, col := SAGE, h := 16, w := 160) -> ProgressBar:
 	p.add_theme_stylebox_override("fill", sb(c, 10, Color(), 0, 0, 0))
 	return p
 
-static func stat_row(name: String, v: float, col := SAGE) -> HBoxContainer:
+static func stat_row(name: String, v: float, col := SAGE, icon_path := "") -> HBoxContainer:
 	var h := HBoxContainer.new()
-	var l := lbl(name, 21, BROWN, false)
-	l.custom_minimum_size = Vector2(210, 0)
+	h.add_theme_constant_override("separation", 8)
+	if icon_path != "":
+		var ic := icon(icon_path, 30)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(ic)
+	var l := lbl(name, 20, BROWN, false, true)
+	l.custom_minimum_size = Vector2(142 if icon_path != "" else 190, 0)
 	h.add_child(l)
-	var b := bar(v, col, 18, 180)
+	var b := bar(v, col, 18, 150)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(b)
-	var n := lbl("%d" % int(v), 20, BROWN, false)
-	n.custom_minimum_size = Vector2(44, 0)
+	var n := lbl("%d" % int(v), 20, BROWN, false, true)
+	n.custom_minimum_size = Vector2(40, 0)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h.add_child(n)
 	return h
@@ -323,15 +328,17 @@ class ScrollWithArrows extends HBoxContainer:
 	func _mk_arrow(txt: String, dir: int) -> Button:
 		var b := Button.new()
 		b.text = txt
-		b.custom_minimum_size = Vector2(44, 44)
-		b.add_theme_font_size_override("font_size", 20)
-		b.add_theme_stylebox_override("normal", UI.sb(UI.CREAM2, 12, UI.SAGE, 2, 2, 4))
-		b.add_theme_stylebox_override("hover", UI.sb(UI.CREAM, 12, UI.SAGE, 2, 2, 4))
-		b.add_theme_stylebox_override("pressed", UI.sb(UI.SAGE, 12, UI.SAGE_D, 2, 0, 4))
-		b.add_theme_color_override("font_color", UI.BROWN)
-		b.add_theme_color_override("font_hover_color", UI.BROWN)
-		b.add_theme_color_override("font_pressed_color", Color.WHITE)
-		b.pressed.connect(func(): _step(dir * 180))
+		b.custom_minimum_size = Vector2(56, 56) if not horizontal else Vector2(52, 50)
+		b.add_theme_font_size_override("font_size", 25)
+		b.add_theme_stylebox_override("normal", UI.sb(UI.SAGE, 22, Color(0.995, 0.968, 0.915, 0.92), 3, 5, 4))
+		b.add_theme_stylebox_override("hover", UI.sb(UI.SAGE.lightened(0.10), 22, Color.WHITE, 3, 6, 4))
+		b.add_theme_stylebox_override("pressed", UI.sb(UI.SAGE_D, 22, UI.CREAM, 3, 1, 4))
+		b.add_theme_color_override("font_color", Color.WHITE)
+		b.add_theme_color_override("font_hover_color", Color.WHITE)
+		b.add_theme_color_override("font_pressed_color", UI.CREAM)
+		b.pressed.connect(func():
+			Sfx.play("click")
+			_step(dir * 210))
 		b.button_down.connect(func(): _hold_dir = dir)
 		b.button_up.connect(func(): _hold_dir = 0)
 		return b
@@ -346,7 +353,7 @@ class ScrollWithArrows extends HBoxContainer:
 		if not is_visible_in_tree():
 			return
 		if _hold_dir != 0:
-			_step(int(round(_hold_dir * 420.0 * delta)))
+			_step(int(round(_hold_dir * 460.0 * delta)))
 		var child: Control = scroll.get_child(0) as Control if scroll.get_child_count() > 0 else null
 		if child == null:
 			return
@@ -354,10 +361,16 @@ class ScrollWithArrows extends HBoxContainer:
 			var overflow := child.size.x > scroll.size.x + 8.0
 			btn_prev.visible = overflow
 			btn_next.visible = overflow
+			if overflow:
+				btn_prev.modulate.a = 0.42 if scroll.scroll_horizontal <= 2 else 1.0
+				btn_next.modulate.a = 0.42 if scroll.scroll_horizontal >= int(child.size.x - scroll.size.x) - 4 else 1.0
 		else:
 			var overflow := child.size.y > scroll.size.y + 8.0
 			if arrows_box:
 				arrows_box.visible = overflow
+			if overflow:
+				btn_prev.modulate.a = 0.42 if scroll.scroll_vertical <= 2 else 1.0
+				btn_next.modulate.a = 0.42 if scroll.scroll_vertical >= int(child.size.y - scroll.size.y) - 4 else 1.0
 
 static func scroll_box(horizontal := false) -> Dictionary:
 	var sc := touch_scroll(horizontal)
